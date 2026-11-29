@@ -8,8 +8,11 @@ local VirtualUser = game:GetService("VirtualUser")
 local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local pgui = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 15)
 
-local SpeedPresets = { 24, 32, 45 }
-local JumpPresets = { 65, 85, 110 }
+-- Optional uploaded flag decal ID (0 = uses built-in procedural PH flag matching ph.jpg)
+local CustomFlagAssetId = 0
+
+local SpeedPresets = { 16, 24, 32, 45, 60, 80 }
+local JumpPresets = { 50, 65, 85, 110, 140 }
 local DelayPresets = { 2.0, 2.8, 4.0 }
 
 local RoutesList = {
@@ -23,9 +26,9 @@ local RoutesList = {
 
 local TerminalList = {
     "Bulacan Terminal",
+    "Guiguinto Terminal",
     "Balagtas Terminal",
-    "Malolos Terminal",
-    "Guiguinto Terminal"
+    "Malolos Terminal"
 }
 
 local DropOffList = {
@@ -33,6 +36,24 @@ local DropOffList = {
     "Balagtas Drop Off",
     "Malolos Drop Off",
     "Guiguinto Drop Off"
+}
+
+local CommonGearList = {
+    { Name = "Katana", Id = 11453385, Kind = "melee", Swing = "slice" },
+    { Name = "Ronin Katana", Id = 12187348, Kind = "melee", Swing = "cleave" },
+    { Name = "Claymore", Id = 11452821, Kind = "melee", Swing = "heavy_arc" },
+    { Name = "Venomshank", Id = 68603324, Kind = "melee", Swing = "thrust" },
+    { Name = "Survival Knife", Id = 121946387, Kind = "melee", Swing = "thrust" },
+    { Name = "Danger Dagger", Id = 96669682, Kind = "melee", Swing = "slice" },
+    { Name = "Ghostfire Dagger", Id = 62350856, Kind = "melee", Swing = "cleave" },
+    { Name = "Tactical Pistol", Id = 74433039865554, Kind = "gun", Style = "tactical" },
+    { Name = "Luger Pistol", Id = 95354288, Kind = "gun", Style = "luger" },
+    { Name = "Red Hyperlaser", Id = 212296936, Kind = "gun", Style = "laser_red" },
+    { Name = "Marshmallow Shooter", Id = 904534058, Kind = "gun", Style = "marshmallow" },
+    { Name = "Pizza Launcher", Id = 2906732820, Kind = "gun", Style = "pizza" },
+    { Name = "City Sniper", Id = 128551838390133, Kind = "sniper", Style = "sniper" },
+    { Name = "Marksman Sniper", Id = 59109999, Kind = "sniper", Style = "sniper" },
+    { Name = "Recon Sniper", Id = 155422771, Kind = "sniper", Style = "sniper" }
 }
 
 -- Fare Tables: { keys, reg, disc }
@@ -67,6 +88,7 @@ local State = {
     FarmDelay = 2.8,
     RouteName = "Bulakan to Malolos",
     AutoTake = false,
+    SelectedGear = CommonGearList[14], -- Marksman Sniper
 
     -- Sukli Counter state
     Bayad = 0,
@@ -81,10 +103,10 @@ local State = {
 
     -- Character & Jeep Flight state
     SpeedOn = false,
-    SpeedIdx = 2,
+    SpeedIdx = 3,
     WalkSpeed = 32,
     JumpOn = false,
-    JumpIdx = 1,
+    JumpIdx = 2,
     JumpPower = 65,
     FlyOn = false,
     FlySpeed = 42,
@@ -163,7 +185,7 @@ if not guiParent then
 end
 
 pcall(function()
-    for _, name in ipairs({ "ScriptNiPidot_UI", "DnS_4Panel_UI", "DnS_Mobile_V3" }) do
+    for _, name in ipairs({ "ScriptNiPidot_UI", "DnS_4Panel_UI", "DnS_Mobile_V3", "PidotWeaponOverlay_UI" }) do
         local old = guiParent:FindFirstChild(name)
         if old then old:Destroy() end
     end
@@ -386,19 +408,40 @@ local function GetFarmPoints(routeLabel, mode)
     return pts
 end
 
+-- Exact destination overrides requested:
+-- Bulacan Drop Off -> Balagtas Drop Off
+-- Malolos Drop Off -> Bulacan Drop Off
+-- Terminals map directly to their own place (Bulacan -> Bulacan, Guiguinto -> Guiguinto, Balagtas -> Balagtas, Malolos -> Malolos)
+local function ResolveDestinationQuery(exactLabel, isDropOff)
+    local low = string.lower(tostring(exactLabel or ""))
+    if isDropOff then
+        if string.find(low, "bulacan", 1, true) or string.find(low, "bulakan", 1, true) then
+            return "balagtas drop off", { "balagtas" }, true
+        elseif string.find(low, "malolos", 1, true) then
+            return "bulacan drop off", { "bulacan", "bulakan" }, true
+        elseif string.find(low, "balagtas", 1, true) then
+            return "balagtas drop off", { "balagtas" }, true
+        elseif string.find(low, "guiguinto", 1, true) then
+            return "guiguinto drop off", { "guiguinto" }, true
+        end
+    end
+
+    if string.find(low, "bulacan", 1, true) or string.find(low, "bulakan", 1, true) then
+        return "bulacan", { "bulacan", "bulakan" }, false
+    elseif string.find(low, "guiguinto", 1, true) then
+        return "guiguinto", { "guiguinto" }, false
+    elseif string.find(low, "balagtas", 1, true) then
+        return "balagtas", { "balagtas" }, false
+    elseif string.find(low, "malolos", 1, true) then
+        return "malolos", { "malolos" }, false
+    end
+    return low, { low }, false
+end
+
 local function FindNamedLocationCF(exactLabel, isDropOff)
     local result = nil
-    local low = string.lower(exactLabel)
-    local placeKeywords = {}
-    if string.find(low, "bulacan", 1, true) then
-        placeKeywords = { "bulacan", "bulakan" }
-    elseif string.find(low, "balagtas", 1, true) then
-        placeKeywords = { "balagtas" }
-    elseif string.find(low, "malolos", 1, true) then
-        placeKeywords = { "malolos" }
-    elseif string.find(low, "guiguinto", 1, true) then
-        placeKeywords = { "guiguinto" }
-    end
+    local _, placeKeywords, forceDrop = ResolveDestinationQuery(exactLabel, isDropOff)
+    local wantDrop = isDropOff or forceDrop
 
     local function matchesPlace(str)
         local s = string.lower(str)
@@ -413,7 +456,7 @@ local function FindNamedLocationCF(exactLabel, isDropOff)
     pcall(function()
         local misc = GetMisc()
         local jeepFolder = workspace:FindFirstChild("Jeepnies")
-        if isDropOff then
+        if wantDrop then
             local searchRoots = {
                 misc and misc:FindFirstChild("PassengerSpawnPoints"),
                 misc,
@@ -900,107 +943,430 @@ local function ExecutePabuoConfirm(amount)
     end
 end
 
--- Fun Swords & Guns Helper
-local function GiveFunGear(kind)
+-- Crosshair, Wide Unmagnified Sniper Scope, Center Lock & Harmless Unique Actions
+local overlayGui = Instance.new("ScreenGui")
+overlayGui.Name = "PidotWeaponOverlay_UI"
+overlayGui.ResetOnSpawn = false
+overlayGui.IgnoreGuiInset = true
+overlayGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+overlayGui.Parent = guiParent
+
+local scopeContainer = Instance.new("Frame")
+scopeContainer.Size = UDim2.new(1, 0, 1, 0)
+scopeContainer.BackgroundTransparency = 1
+scopeContainer.Visible = false
+scopeContainer.ZIndex = 10
+scopeContainer.Parent = overlayGui
+
+local SCOPE_RADIUS = 270
+local SCOPE_DIAMETER = SCOPE_RADIUS * 2
+
+local function MakeFullBlackMask(size, pos)
+    local f = Instance.new("Frame")
+    f.Size = size
+    f.Position = pos
+    f.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    f.BackgroundTransparency = 0
+    f.BorderSizePixel = 0
+    f.ZIndex = 10
+    f.Parent = scopeContainer
+    return f
+end
+
+MakeFullBlackMask(UDim2.new(1, 0, 0.5, -SCOPE_RADIUS), UDim2.new(0, 0, 0, 0))
+MakeFullBlackMask(UDim2.new(1, 0, 0.5, -SCOPE_RADIUS), UDim2.new(0, 0, 0.5, SCOPE_RADIUS))
+MakeFullBlackMask(UDim2.new(0.5, -SCOPE_RADIUS, 0, SCOPE_DIAMETER), UDim2.new(0, 0, 0.5, -SCOPE_RADIUS))
+MakeFullBlackMask(UDim2.new(0.5, -SCOPE_RADIUS, 0, SCOPE_DIAMETER), UDim2.new(0.5, SCOPE_RADIUS, 0.5, -SCOPE_RADIUS))
+
+local scopeRing = Instance.new("Frame")
+scopeRing.Size = UDim2.new(0, SCOPE_DIAMETER, 0, SCOPE_DIAMETER)
+scopeRing.AnchorPoint = Vector2.new(0.5, 0.5)
+scopeRing.Position = UDim2.new(0.5, 0, 0.5, 0)
+scopeRing.BackgroundTransparency = 1
+scopeRing.BorderSizePixel = 0
+scopeRing.ZIndex = 11
+scopeRing.Parent = scopeContainer
+Instance.new("UICorner", scopeRing).CornerRadius = UDim.new(1, 0)
+
+local ringStroke = Instance.new("UIStroke")
+ringStroke.Color = Color3.fromRGB(10, 10, 12)
+ringStroke.Thickness = 14
+ringStroke.Parent = scopeRing
+
+local mainH = Instance.new("Frame")
+mainH.Size = UDim2.new(1, 0, 0, 2)
+mainH.Position = UDim2.new(0, 0, 0.5, -1)
+mainH.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+mainH.BorderSizePixel = 0
+mainH.ZIndex = 12
+mainH.Parent = scopeRing
+
+local mainV = Instance.new("Frame")
+mainV.Size = UDim2.new(0, 2, 1, 0)
+mainV.Position = UDim2.new(0.5, -1, 0, 0)
+mainV.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+mainV.BorderSizePixel = 0
+mainV.ZIndex = 12
+mainV.Parent = scopeRing
+
+local leftPost = Instance.new("Frame")
+leftPost.Size = UDim2.new(0, 125, 0, 5)
+leftPost.Position = UDim2.new(0, 10, 0.5, -2.5)
+leftPost.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+leftPost.BorderSizePixel = 0
+leftPost.ZIndex = 12
+leftPost.Parent = scopeRing
+
+local rightPost = Instance.new("Frame")
+rightPost.Size = UDim2.new(0, 125, 0, 5)
+rightPost.Position = UDim2.new(1, -135, 0.5, -2.5)
+rightPost.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+rightPost.BorderSizePixel = 0
+rightPost.ZIndex = 12
+rightPost.Parent = scopeRing
+
+local topPost = Instance.new("Frame")
+topPost.Size = UDim2.new(0, 5, 0, 115)
+topPost.Position = UDim2.new(0.5, -2.5, 0, 10)
+topPost.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+topPost.BorderSizePixel = 0
+topPost.ZIndex = 12
+topPost.Parent = scopeRing
+
+local botPost = Instance.new("Frame")
+botPost.Size = UDim2.new(0, 5, 0, 115)
+botPost.Position = UDim2.new(0.5, -2.5, 1, -125)
+botPost.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+botPost.BorderSizePixel = 0
+botPost.ZIndex = 12
+botPost.Parent = scopeRing
+
+local xhairCenter = Instance.new("Frame")
+xhairCenter.Size = UDim2.new(0, 18, 0, 18)
+xhairCenter.AnchorPoint = Vector2.new(0.5, 0.5)
+xhairCenter.Position = UDim2.new(0.5, 0, 0.5, 0)
+xhairCenter.BackgroundTransparency = 1
+xhairCenter.Visible = false
+xhairCenter.ZIndex = 14
+xhairCenter.Parent = overlayGui
+
+local hBar = Instance.new("Frame")
+hBar.Size = UDim2.new(1, 0, 0, 2)
+hBar.Position = UDim2.new(0, 0, 0.5, -1)
+hBar.BackgroundColor3 = Color3.fromRGB(252, 209, 22)
+hBar.BorderSizePixel = 0
+hBar.ZIndex = 14
+hBar.Parent = xhairCenter
+
+local vBar = Instance.new("Frame")
+vBar.Size = UDim2.new(0, 2, 1, 0)
+vBar.Position = UDim2.new(0.5, -1, 0, 0)
+vBar.BackgroundColor3 = Color3.fromRGB(252, 209, 22)
+vBar.BorderSizePixel = 0
+vBar.ZIndex = 14
+vBar.Parent = xhairCenter
+
+local scoped = false
+local activeTool = nil
+local activeIsSniper = false
+local centerLockWanted = false
+local normalFOV = 70
+
+local function SetToolViewHidden(tool, hidden)
+    if not tool then return end
+    pcall(function()
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("BasePart") then
+                d.LocalTransparencyModifier = hidden and 1 or 0
+            end
+        end
+    end)
+end
+
+local function SetCenterLock(enabled)
+    centerLockWanted = enabled
+    pcall(function()
+        if enabled then
+            UserInputService.MouseIconEnabled = false
+            UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+        else
+            UserInputService.MouseIconEnabled = true
+            UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        end
+    end)
+end
+
+local function SetScopeState(on)
+    scoped = on and activeIsSniper
+    scopeContainer.Visible = scoped
+    xhairCenter.Visible = activeTool ~= nil and (not scoped)
+    if activeTool and activeIsSniper then
+        SetToolViewHidden(activeTool, scoped)
+    end
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        if cam then
+            cam.FieldOfView = normalFOV
+        end
+    end)
+end
+
+local function SetEquippedState(isEquipped, isSniper, tool)
+    if activeTool and (not isEquipped or activeTool ~= tool) then
+        SetToolViewHidden(activeTool, false)
+    end
+    activeTool = isEquipped and tool or nil
+    activeIsSniper = isEquipped and isSniper
+    if not isEquipped then
+        SetScopeState(false)
+        xhairCenter.Visible = false
+    else
+        xhairCenter.Visible = not scoped
+    end
+end
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if input.KeyCode == Enum.KeyCode.U then
+        SetCenterLock(false)
+        if gearStatusRef then gearStatusRef.Text = "Lock released [U]" end
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.V then
+        SetCenterLock(not centerLockWanted)
+        if gearStatusRef then
+            gearStatusRef.Text = "Center Lock [V]: " .. (centerLockWanted and "ON" or "OFF")
+        end
+        return
+    end
+    if gp then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 and activeIsSniper then
+        SetScopeState(not scoped)
+    end
+end)
+
+-- Harmless unique gun projectiles (zero damage)
+local function FireHarmlessGunProjectile(tool, style)
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not cam or not root then return end
+
+        local handle = tool:FindFirstChild("Handle", true) or tool:FindFirstChildWhichIsA("BasePart", true)
+        local origin = handle and handle.Position or (root.Position + Vector3.new(0, 1.5, 0))
+        local dir = cam.CFrame.LookVector.Unit
+
+        local proj = Instance.new("Part")
+        proj.Name = "PidotHarmlessAmmo_" .. tostring(style)
+        proj.Anchored = true
+        proj.CanCollide = false
+
+        local speed = 9
+        local steps = 24
+
+        if style == "laser_red" then
+            proj.Size = Vector3.new(0.24, 0.24, 4.2)
+            proj.Material = Enum.Material.Neon
+            proj.Color = Color3.fromRGB(235, 18, 38)
+            speed = 15
+            steps = 30
+        elseif style == "luger" then
+            proj.Size = Vector3.new(0.22, 0.22, 0.85)
+            proj.Material = Enum.Material.Metal
+            proj.Color = Color3.fromRGB(218, 178, 72)
+            speed = 10
+            steps = 22
+        elseif style == "marshmallow" then
+            proj.Shape = Enum.PartType.Ball
+            proj.Size = Vector3.new(0.75, 0.75, 0.75)
+            proj.Material = Enum.Material.SmoothPlastic
+            proj.Color = Color3.fromRGB(255, 248, 252)
+            speed = 6
+            steps = 24
+        elseif style == "pizza" then
+            proj.Shape = Enum.PartType.Cylinder
+            proj.Size = Vector3.new(0.2, 1.3, 1.3)
+            proj.Material = Enum.Material.SmoothPlastic
+            proj.Color = Color3.fromRGB(245, 185, 55)
+            speed = 7
+            steps = 24
+        elseif style == "sniper" then
+            proj.Size = Vector3.new(0.16, 0.16, 3.0)
+            proj.Material = Enum.Material.Neon
+            proj.Color = Color3.fromRGB(252, 209, 22)
+            speed = 18
+            steps = 36
+        else
+            proj.Size = Vector3.new(0.2, 0.2, 1.3)
+            proj.Material = Enum.Material.Neon
+            proj.Color = Color3.fromRGB(255, 200, 50)
+            speed = 11
+            steps = 25
+        end
+
+        local startPos = origin + dir * 2.2
+        proj.CFrame = CFrame.lookAt(startPos, startPos + dir)
+        proj.Parent = workspace
+
+        task.spawn(function()
+            for i = 1, steps do
+                if not proj.Parent then break end
+                local nextPos = proj.Position + (dir * speed)
+                if style == "pizza" then
+                    proj.CFrame = CFrame.lookAt(nextPos, nextPos + dir) * CFrame.Angles(0, 0, math.rad(i * 28))
+                else
+                    proj.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+                end
+                task.wait(0.015)
+            end
+            if proj.Parent then proj:Destroy() end
+        end)
+    end)
+end
+
+-- Harmless unique melee swings (zero damage)
+local meleeCooldown = false
+local function PerformHarmlessMeleeSwing(tool, swingType)
+    if meleeCooldown then return end
+    meleeCooldown = true
+
+    pcall(function()
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+
+        local handle = tool:FindFirstChild("Handle", true) or tool:FindFirstChildWhichIsA("BasePart", true)
+        local origGrip = tool.Grip
+        local forward = root.CFrame.LookVector.Unit
+
+        local arcSize = Vector3.new(1.6, 0.14, 1.8)
+        local arcColor = Color3.fromRGB(235, 242, 250)
+        local arcRot = CFrame.Angles(0, 0, math.rad(20))
+
+        if swingType == "thrust" then
+            tool.Grip = origGrip * CFrame.new(0, 0.12, -0.8) * CFrame.Angles(math.rad(-75), 0, 0)
+            arcSize = Vector3.new(0.22, 0.22, 1.7)
+            arcColor = Color3.fromRGB(220, 232, 245)
+            arcRot = CFrame.Angles(0, 0, 0)
+        elseif swingType == "cleave" then
+            tool.Grip = origGrip * CFrame.new(0, 0.35, -0.5) * CFrame.Angles(math.rad(65), math.rad(25), 0)
+            arcSize = Vector3.new(0.25, 2.1, 1.6)
+            arcColor = Color3.fromRGB(252, 209, 22)
+            arcRot = CFrame.Angles(0, math.rad(20), 0)
+        elseif swingType == "heavy_arc" then
+            tool.Grip = origGrip * CFrame.new(0.25, 0.2, -0.6) * CFrame.Angles(math.rad(-20), math.rad(-65), math.rad(20))
+            arcSize = Vector3.new(2.4, 0.18, 2.1)
+            arcColor = Color3.fromRGB(210, 224, 242)
+            arcRot = CFrame.Angles(0, math.rad(-15), math.rad(-12))
+        else
+            tool.Grip = origGrip * CFrame.new(0.2, 0.22, -0.55) * CFrame.Angles(math.rad(-35), math.rad(55), math.rad(-25))
+            arcSize = Vector3.new(1.7, 0.12, 1.2)
+            arcColor = Color3.fromRGB(238, 244, 252)
+            arcRot = CFrame.Angles(0, math.rad(15), math.rad(15))
+        end
+
+        local arc = Instance.new("Part")
+        arc.Name = "PidotMeleeTrail_" .. tostring(swingType)
+        arc.Size = arcSize
+        arc.Material = Enum.Material.Neon
+        arc.Color = arcColor
+        arc.Transparency = 0.55
+        arc.Anchored = true
+        arc.CanCollide = false
+
+        local pos = (handle and handle.Position or (root.Position + Vector3.new(0, 0.8, 0))) + (forward * 2.1)
+        arc.CFrame = CFrame.lookAt(pos, pos + forward) * arcRot
+        arc.Parent = workspace
+
+        task.delay(0.16, function()
+            pcall(function()
+                if tool and tool.Parent then
+                    tool.Grip = origGrip
+                end
+                if arc and arc.Parent then
+                    arc:Destroy()
+                end
+            end)
+        end)
+    end)
+
+    task.delay(0.32, function()
+        meleeCooldown = false
+    end)
+end
+
+local function WireGearTool(entry, tool)
+    tool.Equipped:Connect(function()
+        pcall(function()
+            local cam = workspace.CurrentCamera
+            if cam and not scoped then
+                normalFOV = cam.FieldOfView
+            end
+        end)
+        SetEquippedState(true, entry.Kind == "sniper", tool)
+    end)
+
+    tool.Unequipped:Connect(function()
+        SetEquippedState(false, false, tool)
+    end)
+
+    tool.Activated:Connect(function()
+        if entry.Kind == "melee" then
+            PerformHarmlessMeleeSwing(tool, entry.Swing)
+        else
+            FireHarmlessGunProjectile(tool, entry.Style)
+        end
+    end)
+end
+
+local function SpawnSelectedGear()
+    local entry = State.SelectedGear
+    if not entry then return end
+
     local backpack = lp:FindFirstChildOfClass("Backpack")
     if not backpack then
         if gearStatusRef then gearStatusRef.Text = "Backpack missing" end
         return
     end
 
-    local givenName = nil
+    local ok, objs = pcall(function()
+        return game:GetObjects("rbxassetid://" .. tostring(entry.Id))
+    end)
+    if not ok or not objs or #objs == 0 then
+        if gearStatusRef then gearStatusRef.Text = entry.Name .. " failed/blocked" end
+        return
+    end
+
+    local added = 0
     pcall(function()
-        if kind == "sword" then
-            local tool = Instance.new("Tool")
-            tool.Name = "Pidot Katana"
-            tool.RequiresHandle = true
-
-            local handle = Instance.new("Part")
-            handle.Name = "Handle"
-            handle.Size = Vector3.new(0.25, 0.25, 4.2)
-            handle.Material = Enum.Material.Metal
-            handle.Color = Color3.fromRGB(220, 225, 235)
-            handle.Parent = tool
-
-            tool.Activated:Connect(function()
-                local char = lp.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                if not root then return end
-                handle.CFrame = handle.CFrame * CFrame.Angles(0, math.rad(35), 0)
-                for _, plr in ipairs(Players:GetPlayers()) do
-                    if plr ~= lp and plr.Character then
-                        local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
-                        local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
-                        if tRoot and tHum and (tRoot.Position - root.Position).Magnitude <= 10 then
-                            local dir = (tRoot.Position - root.Position).Unit
-                            tRoot.AssemblyLinearVelocity = dir * 55 + Vector3.new(0, 28, 0)
-                            tHum:TakeDamage(15)
-                        end
-                    end
+        for _, obj in ipairs(objs) do
+            for _, d in ipairs(obj:GetDescendants()) do
+                if d:IsA("Script") or d:IsA("LocalScript") then
+                    d:Destroy()
+                elseif d:IsA("BasePart") then
+                    d.Anchored = false
+                    d.CanCollide = false
                 end
-            end)
-
-            tool.Parent = backpack
-            givenName = tool.Name
-        elseif kind == "gun" then
-            local tool = Instance.new("Tool")
-            tool.Name = "Pidot Blaster"
-            tool.RequiresHandle = true
-
-            local handle = Instance.new("Part")
-            handle.Name = "Handle"
-            handle.Size = Vector3.new(0.35, 0.55, 1.4)
-            handle.Material = Enum.Material.Neon
-            handle.Color = Color3.fromRGB(252, 209, 22)
-            handle.Parent = tool
-
-            tool.Activated:Connect(function()
-                local char = lp.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                local cam = workspace.CurrentCamera
-                if not root or not cam then return end
-
-                local origin = handle.Position + cam.CFrame.LookVector * 1.5
-                local dir = cam.CFrame.LookVector.Unit
-
-                local bolt = Instance.new("Part")
-                bolt.Size = Vector3.new(0.22, 0.22, 1.6)
-                bolt.Material = Enum.Material.Neon
-                bolt.Color = Color3.fromRGB(206, 17, 38)
-                bolt.Anchored = true
-                bolt.CanCollide = false
-                bolt.CFrame = CFrame.lookAt(origin, origin + dir)
-                bolt.Parent = workspace
-
-                task.spawn(function()
-                    for step = 1, 24 do
-                        if not bolt.Parent then break end
-                        bolt.CFrame = bolt.CFrame + (dir * 6)
-                        for _, plr in ipairs(Players:GetPlayers()) do
-                            if plr ~= lp and plr.Character then
-                                local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
-                                local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
-                                if tRoot and tHum and (tRoot.Position - bolt.Position).Magnitude <= 5 then
-                                    tRoot.AssemblyLinearVelocity = dir * 65 + Vector3.new(0, 22, 0)
-                                    tHum:TakeDamage(20)
-                                    bolt:Destroy()
-                                    return
-                                end
-                            end
-                        end
-                        task.wait(0.02)
-                    end
-                    if bolt.Parent then bolt:Destroy() end
-                end)
-            end)
-
-            tool.Parent = backpack
-            givenName = tool.Name
+            end
+            if obj:IsA("Tool") then
+                obj.Name = entry.Name
+                WireGearTool(entry, obj)
+                obj.Parent = backpack
+                added += 1
+            elseif obj:IsA("Model") or obj:IsA("BasePart") then
+                local tool = Instance.new("Tool")
+                tool.Name = entry.Name
+                tool.RequiresHandle = false
+                obj.Parent = tool
+                WireGearTool(entry, tool)
+                tool.Parent = backpack
+                added += 1
+            end
         end
     end)
 
     if gearStatusRef then
-        gearStatusRef.Text = givenName and ("Added: " .. givenName) or "Failed to add gear"
+        gearStatusRef.Text = added > 0 and ("Loaded " .. entry.Name) or (entry.Name .. " empty")
     end
 end
 
@@ -1186,53 +1552,52 @@ local function ApplyXRay(enabled)
     end)
 end
 
--- Philippine Flag & Sarao Jeepney Theme Palette
+-- Palette & Styling matching ph.jpg (Philippine Flag & Gold Trim)
 local Theme = {
-    BgMain = Color3.fromRGB(16, 25, 48),       -- Deep Royal Navy
-    BgHeader = Color3.fromRGB(0, 56, 168),     -- PH Flag Royal Blue
-    BgCrimson = Color3.fromRGB(206, 17, 38),   -- PH Flag Crimson Red
-    BgPopup = Color3.fromRGB(20, 31, 58),
-    BtnOff = Color3.fromRGB(26, 41, 76),
-    BtnOn = Color3.fromRGB(206, 17, 38),       -- Crimson Active State
-    TabActive = Color3.fromRGB(206, 17, 38),
-    TabInactive = Color3.fromRGB(0, 56, 168),
-    SunGold = Color3.fromRGB(252, 209, 22),    -- PH Sun & Stars Yellow
+    BgMain = Color3.fromRGB(16, 25, 48),
+    BgHeader = Color3.fromRGB(0, 56, 168),
+    BgCrimson = Color3.fromRGB(190, 22, 34),
+    BgPopup = Color3.fromRGB(18, 27, 50),
+    BtnOff = Color3.fromRGB(22, 24, 46),
+    BtnOn = Color3.fromRGB(168, 20, 30),
+    TabActive = Color3.fromRGB(178, 22, 32),
+    TabInactive = Color3.fromRGB(14, 48, 128),
+    SunGold = Color3.fromRGB(238, 198, 48),
     TextWhite = Color3.fromRGB(255, 255, 255),
-    TextMuted = Color3.fromRGB(232, 238, 252)
+    TextMuted = Color3.fromRGB(215, 224, 242)
 }
 
 local function StyleCorner(inst, r)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r or 6)
+    c.CornerRadius = UDim.new(0, r or 10)
     c.Parent = inst
 end
 
 local function StyleStroke(inst, color, thick)
     local s = Instance.new("UIStroke")
     s.Color = color or Theme.SunGold
-    s.Thickness = thick or 1.1
+    s.Thickness = thick or 1.3
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = inst
 end
 
 local function AddJeepneyTrim(parentFrame, yPos, height)
     local strip = Instance.new("Frame")
-    strip.Size = UDim2.new(1, -8, 0, height or 4)
-    strip.Position = UDim2.new(0, 4, 0, yPos)
+    strip.Size = UDim2.new(1, -10, 0, height or 4)
+    strip.Position = UDim2.new(0, 5, 0, yPos)
     strip.BackgroundTransparency = 1
     strip.BorderSizePixel = 0
     strip.ZIndex = 3
     strip.Parent = parentFrame
 
     local segColors = {
-        Theme.BgHeader,
-        Theme.SunGold,
-        Theme.BgCrimson,
-        Theme.TextWhite,
-        Theme.SunGold,
-        Theme.BgCrimson,
-        Theme.BgHeader,
-        Theme.SunGold
+        Color3.fromRGB(0, 56, 168),
+        Color3.fromRGB(252, 209, 22),
+        Color3.fromRGB(206, 17, 38),
+        Color3.fromRGB(248, 250, 252),
+        Color3.fromRGB(252, 209, 22),
+        Color3.fromRGB(206, 17, 38),
+        Color3.fromRGB(0, 56, 168)
     }
     local count = #segColors
     for idx, col in ipairs(segColors) do
@@ -1247,6 +1612,105 @@ local function AddJeepneyTrim(parentFrame, yPos, height)
     return strip
 end
 
+local function BuildPHFlagArt(container)
+    local artHolder = Instance.new("Frame")
+    artHolder.Name = "PHFlagArt"
+    artHolder.Size = UDim2.new(1, 0, 1, 0)
+    artHolder.BackgroundTransparency = 1
+    artHolder.BorderSizePixel = 0
+    artHolder.ClipsDescendants = true
+    artHolder.ZIndex = 1
+    artHolder.Parent = container
+    StyleCorner(artHolder, 10)
+
+    if CustomFlagAssetId and CustomFlagAssetId > 0 then
+        local img = Instance.new("ImageLabel")
+        img.Size = UDim2.new(1, 0, 1, 0)
+        img.BackgroundTransparency = 1
+        img.Image = "rbxassetid://" .. tostring(CustomFlagAssetId)
+        img.ScaleType = Enum.ScaleType.Stretch
+        img.ZIndex = 1
+        img.Parent = artHolder
+        StyleCorner(img, 10)
+        return
+    end
+
+    local blueField = Instance.new("Frame")
+    blueField.Size = UDim2.new(1, 0, 0.52, 0)
+    blueField.Position = UDim2.new(0, 0, 0, 0)
+    blueField.BackgroundColor3 = Color3.fromRGB(0, 62, 168)
+    blueField.BorderSizePixel = 0
+    blueField.ZIndex = 1
+    blueField.Parent = artHolder
+
+    local redField = Instance.new("Frame")
+    redField.Size = UDim2.new(1, 0, 0.48, 0)
+    redField.Position = UDim2.new(0, 0, 0.52, 0)
+    redField.BackgroundColor3 = Color3.fromRGB(196, 22, 34)
+    redField.BorderSizePixel = 0
+    redField.ZIndex = 1
+    redField.Parent = artHolder
+
+    local sunGlow = Instance.new("Frame")
+    sunGlow.Size = UDim2.new(0, 74, 0, 74)
+    sunGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+    sunGlow.Position = UDim2.new(0.53, 0, 0.04, 0)
+    sunGlow.BackgroundColor3 = Color3.fromRGB(246, 206, 56)
+    sunGlow.BackgroundTransparency = 0.25
+    sunGlow.BorderSizePixel = 0
+    sunGlow.ZIndex = 2
+    sunGlow.Parent = artHolder
+    StyleCorner(sunGlow, 999)
+
+    for r = 0, 315, 45 do
+        local ray = Instance.new("Frame")
+        ray.Size = UDim2.new(0, 4, 0, 42)
+        ray.AnchorPoint = Vector2.new(0.5, 0.5)
+        ray.Position = UDim2.new(0.53, 0, 0.04, 0)
+        ray.Rotation = r
+        ray.BackgroundColor3 = Color3.fromRGB(246, 206, 56)
+        ray.BackgroundTransparency = 0.35
+        ray.BorderSizePixel = 0
+        ray.ZIndex = 2
+        ray.Parent = artHolder
+    end
+
+    local steps = 28
+    for i = 1, steps do
+        local t = (i - 1) / (steps - 1)
+        local distFromMid = math.abs(t - 0.5) * 2
+        local widthScale = math.clamp(0.52 - (distFromMid * 0.48), 0.04, 0.52)
+        local seg = Instance.new("Frame")
+        seg.Size = UDim2.new(widthScale, 0, (1 / steps) + 0.015, 0)
+        seg.Position = UDim2.new(0, 0, t, 0)
+        seg.BackgroundColor3 = Color3.fromRGB(244, 246, 248)
+        seg.BorderSizePixel = 0
+        seg.ZIndex = 2
+        seg.Parent = artHolder
+    end
+
+    local stars = {
+        { x = 0.08, y = 0.05 },
+        { x = 0.08, y = 0.94 },
+        { x = 0.88, y = 0.94 }
+    }
+    for _, st in ipairs(stars) do
+        local star = Instance.new("TextLabel")
+        star.Size = UDim2.new(0, 26, 0, 26)
+        star.AnchorPoint = Vector2.new(0.5, 0.5)
+        star.Position = UDim2.new(st.x, 0, st.y, 0)
+        star.BackgroundTransparency = 1
+        star.TextColor3 = Color3.fromRGB(218, 174, 34)
+        star.TextStrokeColor3 = Color3.fromRGB(90, 68, 10)
+        star.TextStrokeTransparency = 0.4
+        star.Font = Enum.Font.GothamBold
+        star.TextSize = 22
+        star.Text = "★"
+        star.ZIndex = 3
+        star.Parent = artHolder
+    end
+end
+
 local sg = Instance.new("ScreenGui")
 sg.Name = "ScriptNiPidot_UI"
 sg.ResetOnSpawn = false
@@ -1255,148 +1719,140 @@ sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Parent = guiParent
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 246, 0, 344)
-panel.Position = UDim2.new(0.02, 0, 0.08, 0)
+panel.Size = UDim2.new(0, 272, 0, 412)
+panel.Position = UDim2.new(0.03, 0, 0.05, 0)
 panel.BackgroundColor3 = Theme.BgMain
 panel.BorderSizePixel = 0
 panel.ZIndex = 2
 panel.Parent = sg
-StyleCorner(panel, 8)
-StyleStroke(panel, Theme.SunGold, 1.5)
+StyleCorner(panel, 10)
+StyleStroke(panel, Theme.SunGold, 2)
 
--- Semi-transparent Philippine Flag backdrop behind panel content
-local flagBg = Instance.new("ImageLabel")
-flagBg.Name = "PHFlagWatermark"
-flagBg.Size = UDim2.new(1, 0, 1, 0)
-flagBg.Position = UDim2.new(0, 0, 0, 0)
-flagBg.BackgroundTransparency = 1
-flagBg.Image = "rbxassetid://0" -- Replace 0 with your uploaded Roblox flag asset ID
-flagBg.ImageTransparency = 0.82
-flagBg.ScaleType = Enum.ScaleType.Stretch
-flagBg.ZIndex = 1
-flagBg.Parent = panel
-StyleCorner(flagBg, 8)
+BuildPHFlagArt(panel)
 
 local titleBar = Instance.new("TextLabel")
-titleBar.Size = UDim2.new(1, -34, 0, 28)
-titleBar.BackgroundColor3 = Theme.BgHeader
+titleBar.Size = UDim2.new(1, -46, 0, 32)
+titleBar.Position = UDim2.new(0, 6, 0, 4)
+titleBar.BackgroundTransparency = 1
 titleBar.TextColor3 = Theme.SunGold
+titleBar.TextStrokeColor3 = Color3.fromRGB(15, 22, 42)
+titleBar.TextStrokeTransparency = 0.25
 titleBar.Font = Enum.Font.GothamBold
-titleBar.TextSize = 12
-titleBar.Text = "  Script ni Pidot [Del]"
+titleBar.TextSize = 14
+titleBar.Text = "Script ni Pidot [Del]"
 titleBar.TextXAlignment = Enum.TextXAlignment.Left
 titleBar.Active = true
-titleBar.ZIndex = 3
+titleBar.ZIndex = 4
 titleBar.Parent = panel
-StyleCorner(titleBar, 8)
 
 local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 32, 0, 26)
-minBtn.Position = UDim2.new(1, -33, 0, 1)
-minBtn.BackgroundColor3 = Theme.BgCrimson
+minBtn.Size = UDim2.new(0, 34, 0, 26)
+minBtn.Position = UDim2.new(1, -40, 0, 7)
+minBtn.BackgroundColor3 = Theme.TabActive
 minBtn.TextColor3 = Theme.TextWhite
 minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 14
+minBtn.TextSize = 15
 minBtn.Text = "-"
-minBtn.ZIndex = 4
+minBtn.ZIndex = 5
 minBtn.Parent = panel
-StyleCorner(minBtn, 6)
-StyleStroke(minBtn, Theme.SunGold, 1)
+StyleCorner(minBtn, 8)
+StyleStroke(minBtn, Theme.SunGold, 1.3)
 
-AddJeepneyTrim(panel, 28, 4)
-AddJeepneyTrim(panel, 338, 4)
+AddJeepneyTrim(panel, 37, 4)
 
 local openBtn = Instance.new("TextButton")
-openBtn.Size = UDim2.new(0, 132, 0, 32)
-openBtn.Position = UDim2.new(0.02, 0, 0.08, 0)
+openBtn.Size = UDim2.new(0, 146, 0, 34)
+openBtn.Position = UDim2.new(0.03, 0, 0.05, 0)
 openBtn.BackgroundColor3 = Theme.BgHeader
 openBtn.TextColor3 = Theme.SunGold
 openBtn.Font = Enum.Font.GothamBold
 openBtn.TextSize = 12
 openBtn.Text = "Script ni Pidot [Del]"
 openBtn.Visible = false
-openBtn.ZIndex = 5
+openBtn.ZIndex = 6
 openBtn.Parent = sg
-StyleCorner(openBtn, 8)
+StyleCorner(openBtn, 10)
 StyleStroke(openBtn, Theme.SunGold, 1.5)
 
 local popup = Instance.new("ScrollingFrame")
-popup.Size = UDim2.new(0, 215, 0, 220)
-popup.Position = UDim2.new(1, 6, 0, 0)
+popup.Size = UDim2.new(0, 222, 0, 230)
+popup.Position = UDim2.new(1, 8, 0, 0)
 popup.BackgroundColor3 = Theme.BgPopup
+popup.BackgroundTransparency = 0.08
 popup.BorderSizePixel = 0
 popup.ScrollBarThickness = 5
 popup.ScrollBarImageColor3 = Theme.SunGold
 popup.Visible = false
-popup.ZIndex = 6
+popup.ZIndex = 7
 popup.Parent = panel
-StyleCorner(popup, 8)
-StyleStroke(popup, Theme.SunGold, 1.3)
+StyleCorner(popup, 10)
+StyleStroke(popup, Theme.SunGold, 1.4)
 
 local popLayout = Instance.new("UIListLayout")
-popLayout.Padding = UDim.new(0, 3)
+popLayout.Padding = UDim.new(0, 4)
 popLayout.Parent = popup
 
 -- Spawnable Sub-Panels (Sukli Counter, Pabarya, Pabuo)
 local subContainer = Instance.new("Frame")
-subContainer.Size = UDim2.new(0, 222, 0, 204)
-subContainer.Position = UDim2.new(1, 6, 0, 0)
+subContainer.Size = UDim2.new(0, 228, 0, 204)
+subContainer.Position = UDim2.new(1, 8, 0, 0)
 subContainer.BackgroundColor3 = Theme.BgPopup
+subContainer.BackgroundTransparency = 0.08
 subContainer.BorderSizePixel = 0
 subContainer.Visible = false
-subContainer.ZIndex = 6
+subContainer.ZIndex = 7
 subContainer.Parent = panel
-StyleCorner(subContainer, 8)
-StyleStroke(subContainer, Theme.SunGold, 1.4)
+StyleCorner(subContainer, 10)
+StyleStroke(subContainer, Theme.SunGold, 1.5)
 
 local subTitle = Instance.new("TextLabel")
-subTitle.Size = UDim2.new(1, -28, 0, 26)
+subTitle.Size = UDim2.new(1, -32, 0, 28)
 subTitle.BackgroundColor3 = Theme.BgHeader
 subTitle.TextColor3 = Theme.SunGold
 subTitle.Font = Enum.Font.GothamBold
-subTitle.TextSize = 11
+subTitle.TextSize = 12
 subTitle.Text = "Sub-Panel"
-subTitle.ZIndex = 7
+subTitle.ZIndex = 8
 subTitle.Parent = subContainer
-StyleCorner(subTitle, 8)
+StyleCorner(subTitle, 10)
 
-AddJeepneyTrim(subContainer, 26, 3)
+AddJeepneyTrim(subContainer, 28, 3)
 
 local subCloseBtn = Instance.new("TextButton")
-subCloseBtn.Size = UDim2.new(0, 24, 0, 24)
-subCloseBtn.Position = UDim2.new(1, -25, 0, 1)
-subCloseBtn.BackgroundColor3 = Theme.BgCrimson
+subCloseBtn.Size = UDim2.new(0, 26, 0, 24)
+subCloseBtn.Position = UDim2.new(1, -28, 0, 2)
+subCloseBtn.BackgroundColor3 = Theme.TabActive
 subCloseBtn.TextColor3 = Theme.TextWhite
 subCloseBtn.Font = Enum.Font.GothamBold
 subCloseBtn.TextSize = 12
 subCloseBtn.Text = "x"
-subCloseBtn.ZIndex = 8
+subCloseBtn.ZIndex = 9
 subCloseBtn.Parent = subContainer
-StyleCorner(subCloseBtn, 6)
-StyleStroke(subCloseBtn, Theme.SunGold, 0.9)
+StyleCorner(subCloseBtn, 8)
+StyleStroke(subCloseBtn, Theme.SunGold, 1)
 
 local sukliSub = Instance.new("Frame")
-sukliSub.Size = UDim2.new(1, 0, 1, -32)
-sukliSub.Position = UDim2.new(0, 0, 0, 32)
+sukliSub.Size = UDim2.new(1, 0, 1, -34)
+sukliSub.Position = UDim2.new(0, 0, 0, 34)
 sukliSub.BackgroundTransparency = 1
 sukliSub.Visible = false
-sukliSub.ZIndex = 7
+sukliSub.ZIndex = 8
 sukliSub.Parent = subContainer
 
 local pabaryaSub = Instance.new("Frame")
-pabaryaSub.Size = UDim2.new(1, 0, 1, -32)
-pabaryaSub.Position = UDim2.new(0, 0, 0, 32)
+pabaryaSub.Size = UDim2.new(1, 0, 1, -34)
+pabaryaSub.Position = UDim2.new(0, 0, 0, 34)
 pabaryaSub.BackgroundTransparency = 1
 pabaryaSub.Visible = false
-pabaryaSub.ZIndex = 7
+pabaryaSub.ZIndex = 8
 pabaryaSub.Parent = subContainer
 
 local pabuoSub = Instance.new("Frame")
-pabuoSub.Size = UDim2.new(1, 0, 1, -32)
-pabuoSub.Position = UDim2.new(0, 0, 0, 32)
+pabuoSub.Size = UDim2.new(1, 0, 1, -34)
+pabuoSub.Position = UDim2.new(0, 0, 0, 34)
 pabuoSub.BackgroundTransparency = 1
 pabuoSub.Visible = false
-pabuoSub.ZIndex = 7
+pabuoSub.ZIndex = 8
 pabuoSub.Parent = subContainer
 
 local function OpenSubPanel(modeName)
@@ -1406,14 +1862,14 @@ local function OpenSubPanel(modeName)
     pabuoSub.Visible = (modeName == "pabuo")
     if modeName == "sukli" then
         subTitle.Text = "Sukli Counter"
-        subContainer.Size = UDim2.new(0, 222, 0, 200)
+        subContainer.Size = UDim2.new(0, 228, 0, 204)
         RefreshSukliText()
     elseif modeName == "pabarya" then
         subTitle.Text = "Pabarya"
-        subContainer.Size = UDim2.new(0, 214, 0, 130)
+        subContainer.Size = UDim2.new(0, 220, 0, 134)
     elseif modeName == "pabuo" then
         subTitle.Text = "Pabuo"
-        subContainer.Size = UDim2.new(0, 214, 0, 130)
+        subContainer.Size = UDim2.new(0, 220, 0, 134)
     end
     subContainer.Visible = true
 end
@@ -1498,21 +1954,21 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
--- 4 Scrollable Tab Containers
+-- 4 Scrollable Tab Containers below tab bar
 local tabBtns = {}
 local panels = {}
 for i = 1, 4 do
     local sf = Instance.new("ScrollingFrame")
-    sf.Size = UDim2.new(1, -4, 1, -68)
-    sf.Position = UDim2.new(0, 2, 0, 62)
+    sf.Size = UDim2.new(1, -8, 1, -80)
+    sf.Position = UDim2.new(0, 4, 0, 76)
     sf.BackgroundTransparency = 1
     sf.BorderSizePixel = 0
-    sf.ScrollBarThickness = 5
+    sf.ScrollBarThickness = 4
     sf.ScrollBarImageColor3 = Theme.SunGold
     sf.CanvasSize = UDim2.new(0, 0, 0, 0)
     sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
     sf.Visible = (i == 1)
-    sf.ZIndex = 3
+    sf.ZIndex = 4
     sf.Parent = panel
     panels[i] = sf
 end
@@ -1520,17 +1976,18 @@ end
 local tabNames = { "Farm", "TP", "Char", "Util" }
 for i, tName in ipairs(tabNames) do
     local tb = Instance.new("TextButton")
-    tb.Size = UDim2.new(0.23, 0, 0, 24)
-    tb.Position = UDim2.new(0.015 + (i - 1) * 0.245, 0, 0, 35)
+    tb.Size = UDim2.new(0.228, 0, 0, 28)
+    tb.Position = UDim2.new(0.02 + (i - 1) * 0.244, 0, 0, 44)
     tb.BackgroundColor3 = (i == 1) and Theme.TabActive or Theme.TabInactive
-    tb.TextColor3 = (i == 1) and Theme.SunGold or Theme.TextWhite
+    tb.BackgroundTransparency = (i == 1) and 0.08 or 0.15
+    tb.TextColor3 = Theme.TextWhite
     tb.Font = Enum.Font.GothamBold
-    tb.TextSize = 11
+    tb.TextSize = 12
     tb.Text = tName
-    tb.ZIndex = 4
+    tb.ZIndex = 5
     tb.Parent = panel
-    StyleCorner(tb, 6)
-    StyleStroke(tb, Theme.SunGold, 1)
+    StyleCorner(tb, 10)
+    StyleStroke(tb, Theme.SunGold, 1.3)
     tabBtns[i] = tb
 end
 
@@ -1543,7 +2000,7 @@ local function SelectTab(idx)
         panels[i].Visible = isSel
         panels[i].CanvasPosition = Vector2.zero
         tabBtns[i].BackgroundColor3 = isSel and Theme.TabActive or Theme.TabInactive
-        tabBtns[i].TextColor3 = isSel and Theme.SunGold or Theme.TextWhite
+        tabBtns[i].BackgroundTransparency = isSel and 0.08 or 0.15
     end
 end
 
@@ -1556,7 +2013,8 @@ end
 local function SetToggleVisual(btn, isOn)
     if not btn then return end
     btn.BackgroundColor3 = isOn and Theme.BtnOn or Theme.BtnOff
-    btn.TextColor3 = isOn and Theme.SunGold or Theme.TextWhite
+    btn.BackgroundTransparency = isOn and 0.12 or 0.22
+    btn.TextColor3 = Theme.TextWhite
 end
 
 local function TogglePopup(items, onSelect)
@@ -1568,42 +2026,45 @@ local function TogglePopup(items, onSelect)
     for _, ch in ipairs(popup:GetChildren()) do
         if ch:IsA("TextButton") then ch:Destroy() end
     end
-    for i, lbl in ipairs(items) do
+    for i, entry in ipairs(items) do
+        local lbl = type(entry) == "table" and entry.Name or tostring(entry)
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(1, -8, 0, 30)
         b.BackgroundColor3 = Theme.BtnOff
+        b.BackgroundTransparency = 0.15
         b.TextColor3 = Theme.TextWhite
         b.Font = Enum.Font.GothamBold
         b.TextSize = 11
         b.TextTruncate = Enum.TextTruncate.AtEnd
         b.Text = lbl
-        b.ZIndex = 7
+        b.ZIndex = 8
         b.Parent = popup
-        StyleCorner(b, 6)
-        StyleStroke(b, Theme.SunGold, 0.9)
+        StyleCorner(b, 10)
+        StyleStroke(b, Theme.SunGold, 1.1)
         b.MouseButton1Click:Connect(function()
             popup.Visible = false
-            onSelect(lbl, i)
+            onSelect(entry, i)
         end)
     end
-    popup.CanvasSize = UDim2.new(0, 0, 0, #items * 33)
+    popup.CanvasSize = UDim2.new(0, 0, 0, #items * 34)
     popup.Visible = true
 end
 
 local function AddPanelBtn(parentPanel, text, y, fn)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0.90, 0, 0, 27)
+    b.Size = UDim2.new(0.94, 0, 0, 29)
     b.Position = UDim2.new(0.03, 0, 0, y)
     b.BackgroundColor3 = Theme.BtnOff
+    b.BackgroundTransparency = 0.22
     b.TextColor3 = Theme.TextWhite
     b.Font = Enum.Font.GothamBold
-    b.TextSize = 11
+    b.TextSize = 12
     b.TextTruncate = Enum.TextTruncate.AtEnd
     b.Text = text
-    b.ZIndex = 4
+    b.ZIndex = 5
     b.Parent = parentPanel
-    StyleCorner(b, 6)
-    StyleStroke(b, Theme.SunGold, 0.9)
+    StyleCorner(b, 11)
+    StyleStroke(b, Theme.SunGold, 1.2)
     b.MouseButton1Click:Connect(function()
         pcall(fn, b)
     end)
@@ -1612,17 +2073,43 @@ end
 
 local function AddSectionHeader(parentPanel, text, y)
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0.90, 0, 0, 18)
+    lbl.Size = UDim2.new(0.94, 0, 0, 20)
     lbl.Position = UDim2.new(0.03, 0, 0, y)
     lbl.BackgroundColor3 = Theme.BgHeader
+    lbl.BackgroundTransparency = 0.2
     lbl.TextColor3 = Theme.SunGold
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 10
     lbl.Text = text
-    lbl.ZIndex = 4
+    lbl.ZIndex = 5
     lbl.Parent = parentPanel
-    StyleCorner(lbl, 4)
+    StyleCorner(lbl, 8)
+    StyleStroke(lbl, Theme.SunGold, 1)
     return lbl
+end
+
+local function AddInputBox(parentPanel, placeholder, defaultText, y, onCommit)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0.94, 0, 0, 27)
+    box.Position = UDim2.new(0.03, 0, 0, y)
+    box.BackgroundColor3 = Theme.BtnOff
+    box.BackgroundTransparency = 0.2
+    box.TextColor3 = Theme.TextWhite
+    box.PlaceholderColor3 = Theme.TextMuted
+    box.PlaceholderText = placeholder
+    box.Font = Enum.Font.GothamBold
+    box.TextSize = 11
+    box.ClearTextOnFocus = false
+    box.Text = defaultText or ""
+    box.ZIndex = 5
+    box.Parent = parentPanel
+    StyleCorner(box, 10)
+    StyleStroke(box, Theme.SunGold, 1.1)
+
+    box.FocusLost:Connect(function()
+        pcall(onCommit, box)
+    end)
+    return box
 end
 
 -- Populate Sukli Counter Sub-Panel
@@ -1636,7 +2123,7 @@ local function MakeSubRowBox(parent, lblText, defaultVal, placeholderText, y, on
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 11
     lbl.Text = lblText
-    lbl.ZIndex = 8
+    lbl.ZIndex = 9
     lbl.Parent = parent
 
     local box = Instance.new("TextBox")
@@ -1650,10 +2137,10 @@ local function MakeSubRowBox(parent, lblText, defaultVal, placeholderText, y, on
     box.TextSize = 11
     box.ClearTextOnFocus = false
     box.Text = defaultVal ~= nil and tostring(defaultVal) or ""
-    box.ZIndex = 8
+    box.ZIndex = 9
     box.Parent = parent
-    StyleCorner(box, 6)
-    StyleStroke(box, Theme.SunGold, 0.9)
+    StyleCorner(box, 8)
+    StyleStroke(box, Theme.SunGold, 1)
 
     box.FocusLost:Connect(function()
         onChange(box)
@@ -1694,15 +2181,15 @@ end)
 sukliResultRef = Instance.new("TextLabel")
 sukliResultRef.Size = UDim2.new(0.90, 0, 0, 28)
 sukliResultRef.Position = UDim2.new(0.05, 0, 0, 120)
-sukliResultRef.BackgroundColor3 = Theme.BgCrimson
+sukliResultRef.BackgroundColor3 = Theme.BtnOn
 sukliResultRef.TextColor3 = Theme.SunGold
 sukliResultRef.Font = Enum.Font.GothamBold
 sukliResultRef.TextSize = 11
 sukliResultRef.Text = "Sukli: 0"
-sukliResultRef.ZIndex = 8
+sukliResultRef.ZIndex = 9
 sukliResultRef.Parent = sukliSub
-StyleCorner(sukliResultRef, 6)
-StyleStroke(sukliResultRef, Theme.SunGold, 1)
+StyleCorner(sukliResultRef, 8)
+StyleStroke(sukliResultRef, Theme.SunGold, 1.1)
 
 -- Populate Pabarya Sub-Panel
 local pabaryaBox = Instance.new("TextBox")
@@ -1716,10 +2203,10 @@ pabaryaBox.Font = Enum.Font.GothamBold
 pabaryaBox.TextSize = 11
 pabaryaBox.ClearTextOnFocus = false
 pabaryaBox.Text = ""
-pabaryaBox.ZIndex = 8
+pabaryaBox.ZIndex = 9
 pabaryaBox.Parent = pabaryaSub
-StyleCorner(pabaryaBox, 6)
-StyleStroke(pabaryaBox, Theme.SunGold, 0.9)
+StyleCorner(pabaryaBox, 8)
+StyleStroke(pabaryaBox, Theme.SunGold, 1)
 
 pabaryaBox.FocusLost:Connect(function()
     State.PabaryaAmount = ParseNonNegNumber(pabaryaBox.Text, 0)
@@ -1728,15 +2215,15 @@ end)
 local pabaryaConfirmBtn = Instance.new("TextButton")
 pabaryaConfirmBtn.Size = UDim2.new(0.9, 0, 0, 26)
 pabaryaConfirmBtn.Position = UDim2.new(0.05, 0, 0, 34)
-pabaryaConfirmBtn.BackgroundColor3 = Theme.BgCrimson
+pabaryaConfirmBtn.BackgroundColor3 = Theme.BtnOn
 pabaryaConfirmBtn.TextColor3 = Theme.SunGold
 pabaryaConfirmBtn.Font = Enum.Font.GothamBold
 pabaryaConfirmBtn.TextSize = 11
 pabaryaConfirmBtn.Text = "Confirm"
-pabaryaConfirmBtn.ZIndex = 8
+pabaryaConfirmBtn.ZIndex = 9
 pabaryaConfirmBtn.Parent = pabaryaSub
-StyleCorner(pabaryaConfirmBtn, 6)
-StyleStroke(pabaryaConfirmBtn, Theme.SunGold, 0.9)
+StyleCorner(pabaryaConfirmBtn, 8)
+StyleStroke(pabaryaConfirmBtn, Theme.SunGold, 1)
 
 pabaryaStatusRef = Instance.new("TextLabel")
 pabaryaStatusRef.Size = UDim2.new(0.9, 0, 0, 20)
@@ -1746,7 +2233,7 @@ pabaryaStatusRef.TextColor3 = Theme.TextWhite
 pabaryaStatusRef.Font = Enum.Font.GothamBold
 pabaryaStatusRef.TextSize = 10
 pabaryaStatusRef.Text = "ready"
-pabaryaStatusRef.ZIndex = 8
+pabaryaStatusRef.ZIndex = 9
 pabaryaStatusRef.Parent = pabaryaSub
 
 pabaryaConfirmBtn.MouseButton1Click:Connect(function()
@@ -1766,10 +2253,10 @@ pabuoBox.Font = Enum.Font.GothamBold
 pabuoBox.TextSize = 11
 pabuoBox.ClearTextOnFocus = false
 pabuoBox.Text = ""
-pabuoBox.ZIndex = 8
+pabuoBox.ZIndex = 9
 pabuoBox.Parent = pabuoSub
-StyleCorner(pabuoBox, 6)
-StyleStroke(pabuoBox, Theme.SunGold, 0.9)
+StyleCorner(pabuoBox, 8)
+StyleStroke(pabuoBox, Theme.SunGold, 1)
 
 pabuoBox.FocusLost:Connect(function()
     State.PabuoAmount = ParseNonNegNumber(pabuoBox.Text, 0)
@@ -1778,15 +2265,15 @@ end)
 local pabuoConfirmBtn = Instance.new("TextButton")
 pabuoConfirmBtn.Size = UDim2.new(0.9, 0, 0, 26)
 pabuoConfirmBtn.Position = UDim2.new(0.05, 0, 0, 34)
-pabuoConfirmBtn.BackgroundColor3 = Theme.BgCrimson
+pabuoConfirmBtn.BackgroundColor3 = Theme.BtnOn
 pabuoConfirmBtn.TextColor3 = Theme.SunGold
 pabuoConfirmBtn.Font = Enum.Font.GothamBold
 pabuoConfirmBtn.TextSize = 11
 pabuoConfirmBtn.Text = "Confirm"
-pabuoConfirmBtn.ZIndex = 8
+pabuoConfirmBtn.ZIndex = 9
 pabuoConfirmBtn.Parent = pabuoSub
-StyleCorner(pabuoConfirmBtn, 6)
-StyleStroke(pabuoConfirmBtn, Theme.SunGold, 0.9)
+StyleCorner(pabuoConfirmBtn, 8)
+StyleStroke(pabuoConfirmBtn, Theme.SunGold, 1)
 
 pabuoStatusRef = Instance.new("TextLabel")
 pabuoStatusRef.Size = UDim2.new(0.9, 0, 0, 20)
@@ -1796,7 +2283,7 @@ pabuoStatusRef.TextColor3 = Theme.TextWhite
 pabuoStatusRef.Font = Enum.Font.GothamBold
 pabuoStatusRef.TextSize = 10
 pabuoStatusRef.Text = "ready"
-pabuoStatusRef.ZIndex = 8
+pabuoStatusRef.ZIndex = 9
 pabuoStatusRef.Parent = pabuoSub
 
 pabuoConfirmBtn.MouseButton1Click:Connect(function()
@@ -1808,23 +2295,25 @@ end)
 local p1 = panels[1]
 
 local paxLabel = Instance.new("TextLabel")
-paxLabel.Size = UDim2.new(0.90, 0, 0, 18)
+paxLabel.Size = UDim2.new(0.94, 0, 0, 20)
 paxLabel.Position = UDim2.new(0.03, 0, 0, 0)
 paxLabel.BackgroundTransparency = 1
 paxLabel.TextColor3 = Theme.SunGold
+paxLabel.TextStrokeColor3 = Color3.fromRGB(15, 22, 42)
+paxLabel.TextStrokeTransparency = 0.25
 paxLabel.Font = Enum.Font.GothamBold
-paxLabel.TextSize = 11
+paxLabel.TextSize = 12
 paxLabel.Text = "Passengers: 0"
-paxLabel.ZIndex = 4
+paxLabel.ZIndex = 5
 paxLabel.Parent = p1
 
-local farmBtn = AddPanelBtn(p1, "Auto Farm: OFF", 20, function(b)
+local farmBtn = AddPanelBtn(p1, "Auto Farm: OFF", 22, function(b)
     State.AutoFarm = not State.AutoFarm
     b.Text = "Auto Farm: " .. (State.AutoFarm and "ON" or "OFF")
     SetToggleVisual(b, State.AutoFarm)
 end)
 
-AddPanelBtn(p1, "Mode: All Route", 50, function(b)
+AddPanelBtn(p1, "Mode: All Route", 55, function(b)
     if State.FarmMode == "AllRoute" then
         State.FarmMode = "DropOnly"
         b.Text = "Mode: Straight Drop"
@@ -1836,51 +2325,51 @@ AddPanelBtn(p1, "Mode: All Route", 50, function(b)
     end
 end)
 
-local emptyBtn = AddPanelBtn(p1, "Auto-Off Empty: ON", 80, function(b)
+local emptyBtn = AddPanelBtn(p1, "Auto-Off Empty: ON", 88, function(b)
     State.AutoOffEmpty = not State.AutoOffEmpty
     b.Text = "Auto-Off Empty: " .. (State.AutoOffEmpty and "ON" or "OFF")
     SetToggleVisual(b, State.AutoOffEmpty)
 end)
 SetToggleVisual(emptyBtn, State.AutoOffEmpty)
 
-AddPanelBtn(p1, "Delay: " .. tostring(State.FarmDelay) .. "s", 110, function(b)
+AddPanelBtn(p1, "Delay: " .. tostring(State.FarmDelay) .. "s", 121, function(b)
     State.DelayIdx = (State.DelayIdx % #DelayPresets) + 1
     State.FarmDelay = DelayPresets[State.DelayIdx]
     b.Text = "Delay: " .. tostring(State.FarmDelay) .. "s"
 end)
 
-AddPanelBtn(p1, "Route: " .. State.RouteName, 140, function(b)
+AddPanelBtn(p1, "Route: " .. State.RouteName, 154, function(b)
     TogglePopup(RoutesList, function(chosen)
-        State.RouteName = chosen
-        b.Text = "Route: " .. chosen
+        State.RouteName = tostring(chosen)
+        b.Text = "Route: " .. tostring(chosen)
         RefreshSukliText()
     end)
 end)
 
-takeBtnRef = AddPanelBtn(p1, "Auto Take: OFF", 170, function(b)
+takeBtnRef = AddPanelBtn(p1, "Auto Take: OFF", 187, function(b)
     State.AutoTake = not State.AutoTake
     b.Text = "Auto Take: " .. (State.AutoTake and "ON" or "OFF")
     SetToggleVisual(b, State.AutoTake)
 end)
 
-AddPanelBtn(p1, "Sukli Counter >", 200, function()
+AddPanelBtn(p1, "Sukli Counter >", 220, function()
     OpenSubPanel("sukli")
 end)
 
-AddPanelBtn(p1, "Pabarya >", 230, function()
+AddPanelBtn(p1, "Pabarya >", 253, function()
     OpenSubPanel("pabarya")
 end)
 
-AddPanelBtn(p1, "Pabuo >", 260, function()
+AddPanelBtn(p1, "Pabuo >", 286, function()
     OpenSubPanel("pabuo")
 end)
 
--- PANEL 2: TELEPORTS (4 Terminals, 4 Drop-Offs, Areas & TP to Player)
+-- PANEL 2: TELEPORTS
 local p2 = panels[2]
 local yTP = 2
 
 AddSectionHeader(p2, "TERMINALS", yTP)
-yTP += 21
+yTP += 23
 for _, termName in ipairs(TerminalList) do
     AddPanelBtn(p2, termName, yTP, function(b)
         local cf = FindNamedLocationCF(termName, false)
@@ -1892,12 +2381,12 @@ for _, termName in ipairs(TerminalList) do
         end
         task.delay(1.2, function() if b and b.Parent then b.Text = termName end end)
     end)
-    yTP += 30
+    yTP += 33
 end
 
 yTP += 4
 AddSectionHeader(p2, "DROP OFFS", yTP)
-yTP += 21
+yTP += 23
 for _, dropName in ipairs(DropOffList) do
     AddPanelBtn(p2, dropName, yTP, function(b)
         local cf = FindNamedLocationCF(dropName, true)
@@ -1909,12 +2398,12 @@ for _, dropName in ipairs(DropOffList) do
         end
         task.delay(1.2, function() if b and b.Parent then b.Text = dropName end end)
     end)
-    yTP += 30
+    yTP += 33
 end
 
 yTP += 4
 AddSectionHeader(p2, "AREAS", yTP)
-yTP += 21
+yTP += 23
 
 AddPanelBtn(p2, "House/Spawn", yTP, function(b)
     local cf = FindHouseCF()
@@ -1926,7 +2415,7 @@ AddPanelBtn(p2, "House/Spawn", yTP, function(b)
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "House/Spawn" end end)
 end)
-yTP += 30
+yTP += 33
 
 AddPanelBtn(p2, "Talyer", yTP, function(b)
     local cf = FindTalyerCF()
@@ -1938,7 +2427,7 @@ AddPanelBtn(p2, "Talyer", yTP, function(b)
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "Talyer" end end)
 end)
-yTP += 30
+yTP += 33
 
 AddPanelBtn(p2, "LTO", yTP, function(b)
     local cf = FindLTOCF()
@@ -1950,7 +2439,7 @@ AddPanelBtn(p2, "LTO", yTP, function(b)
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "LTO" end end)
 end)
-yTP += 30
+yTP += 33
 
 AddPanelBtn(p2, "Gas Station", yTP, function(b)
     local cf = FindGasStationCF()
@@ -1962,7 +2451,7 @@ AddPanelBtn(p2, "Gas Station", yTP, function(b)
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "Gas Station" end end)
 end)
-yTP += 30
+yTP += 33
 
 AddPanelBtn(p2, "Jeep Seat", yTP, function(b)
     if TPJeepToMe() then
@@ -1972,38 +2461,24 @@ AddPanelBtn(p2, "Jeep Seat", yTP, function(b)
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "Jeep Seat" end end)
 end)
-yTP += 34
+yTP += 37
 
 AddSectionHeader(p2, "TP TO PLAYER", yTP)
-yTP += 21
+yTP += 23
 
-local playerBox = Instance.new("TextBox")
-playerBox.Size = UDim2.new(0.90, 0, 0, 26)
-playerBox.Position = UDim2.new(0.03, 0, 0, yTP)
-playerBox.BackgroundColor3 = Theme.BtnOff
-playerBox.TextColor3 = Theme.TextWhite
-playerBox.PlaceholderColor3 = Theme.TextMuted
-playerBox.PlaceholderText = "Enter username..."
-playerBox.Font = Enum.Font.GothamBold
-playerBox.TextSize = 11
-playerBox.ClearTextOnFocus = false
-playerBox.Text = ""
-playerBox.ZIndex = 4
-playerBox.Parent = p2
-StyleCorner(playerBox, 6)
-StyleStroke(playerBox, Theme.SunGold, 0.9)
-yTP += 30
+local playerBox = AddInputBox(p2, "Enter username...", "", yTP, function() end)
+yTP += 32
 
 local tpBtnY = yTP
 local tpPlayerStatus = Instance.new("TextLabel")
-tpPlayerStatus.Size = UDim2.new(0.90, 0, 0, 18)
-tpPlayerStatus.Position = UDim2.new(0.03, 0, 0, tpBtnY + 30)
+tpPlayerStatus.Size = UDim2.new(0.94, 0, 0, 18)
+tpPlayerStatus.Position = UDim2.new(0.03, 0, 0, tpBtnY + 32)
 tpPlayerStatus.BackgroundTransparency = 1
 tpPlayerStatus.TextColor3 = Theme.SunGold
 tpPlayerStatus.Font = Enum.Font.GothamBold
 tpPlayerStatus.TextSize = 10
 tpPlayerStatus.Text = ""
-tpPlayerStatus.ZIndex = 4
+tpPlayerStatus.ZIndex = 5
 tpPlayerStatus.Parent = p2
 
 local function FindPlayerByQuery(query)
@@ -2029,14 +2504,14 @@ end
 AddPanelBtn(p2, "TP to Player", tpBtnY, function()
     local target = FindPlayerByQuery(playerBox.Text)
     if not target then
-        tpPlayerStatus.TextColor3 = Theme.BgCrimson
+        tpPlayerStatus.TextColor3 = Color3.fromRGB(255, 90, 90)
         tpPlayerStatus.Text = "Error: Player not in server"
         return
     end
     local tChar = target.Character
     local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
     if not tRoot then
-        tpPlayerStatus.TextColor3 = Theme.BgCrimson
+        tpPlayerStatus.TextColor3 = Color3.fromRGB(255, 90, 90)
         tpPlayerStatus.Text = "Error: Player character missing"
         return
     end
@@ -2045,14 +2520,41 @@ AddPanelBtn(p2, "TP to Player", tpBtnY, function()
     tpPlayerStatus.Text = "Teleported to " .. target.Name
 end)
 
--- PANEL 3: CHARACTERS & JEEP FLY
+-- PANEL 3: CHARACTERS & JEEP FLY (Presets + Custom Number Boxes)
 local p3 = panels[3]
+local yC = 4
 
-local speedBtn
-speedBtn = AddPanelBtn(p3, "Speed (" .. tostring(State.WalkSpeed) .. "): OFF", 8, function(b)
+local speedBtn, speedPresetBtn, speedInputBox
+local jumpBtn, jumpPresetBtn, jumpInputBox
+
+local function SyncSpeedUI()
+    if speedBtn then
+        speedBtn.Text = "Speed (" .. tostring(State.WalkSpeed) .. "): " .. (State.SpeedOn and "ON" or "OFF")
+    end
+    if speedPresetBtn then
+        speedPresetBtn.Text = "Speed Preset: " .. tostring(State.WalkSpeed)
+    end
+    if speedInputBox and not speedInputBox:IsFocused() then
+        speedInputBox.Text = tostring(State.WalkSpeed)
+    end
+end
+
+local function SyncJumpUI()
+    if jumpBtn then
+        jumpBtn.Text = "Jump (" .. tostring(State.JumpPower) .. "): " .. (State.JumpOn and "ON" or "OFF")
+    end
+    if jumpPresetBtn then
+        jumpPresetBtn.Text = "Jump Preset: " .. tostring(State.JumpPower)
+    end
+    if jumpInputBox and not jumpInputBox:IsFocused() then
+        jumpInputBox.Text = tostring(State.JumpPower)
+    end
+end
+
+speedBtn = AddPanelBtn(p3, "Speed (" .. tostring(State.WalkSpeed) .. "): OFF", yC, function(b)
     State.SpeedOn = not State.SpeedOn
-    b.Text = "Speed (" .. tostring(State.WalkSpeed) .. "): " .. (State.SpeedOn and "ON" or "OFF")
     SetToggleVisual(b, State.SpeedOn)
+    SyncSpeedUI()
     if not State.SpeedOn then
         pcall(function()
             local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
@@ -2060,21 +2562,28 @@ speedBtn = AddPanelBtn(p3, "Speed (" .. tostring(State.WalkSpeed) .. "): OFF", 8
         end)
     end
 end)
+yC += 32
 
-AddPanelBtn(p3, "Speed Preset: " .. tostring(State.WalkSpeed), 40, function(b)
+speedPresetBtn = AddPanelBtn(p3, "Speed Preset: " .. tostring(State.WalkSpeed), yC, function()
     State.SpeedIdx = (State.SpeedIdx % #SpeedPresets) + 1
     State.WalkSpeed = SpeedPresets[State.SpeedIdx]
-    b.Text = "Speed Preset: " .. tostring(State.WalkSpeed)
-    if speedBtn then
-        speedBtn.Text = "Speed (" .. tostring(State.WalkSpeed) .. "): " .. (State.SpeedOn and "ON" or "OFF")
-    end
+    SyncSpeedUI()
 end)
+yC += 32
 
-local jumpBtn
-jumpBtn = AddPanelBtn(p3, "Jump (" .. tostring(State.JumpPower) .. "): OFF", 72, function(b)
+speedInputBox = AddInputBox(p3, "Type custom speed (e.g. 55)...", tostring(State.WalkSpeed), yC, function(box)
+    local val = math.clamp(ParseNonNegNumber(box.Text, State.WalkSpeed), 0, 500)
+    State.WalkSpeed = val
+    State.SpeedOn = true
+    SetToggleVisual(speedBtn, true)
+    SyncSpeedUI()
+end)
+yC += 35
+
+jumpBtn = AddPanelBtn(p3, "Jump (" .. tostring(State.JumpPower) .. "): OFF", yC, function(b)
     State.JumpOn = not State.JumpOn
-    b.Text = "Jump (" .. tostring(State.JumpPower) .. "): " .. (State.JumpOn and "ON" or "OFF")
     SetToggleVisual(b, State.JumpOn)
+    SyncJumpUI()
     if not State.JumpOn then
         pcall(function()
             local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
@@ -2085,17 +2594,25 @@ jumpBtn = AddPanelBtn(p3, "Jump (" .. tostring(State.JumpPower) .. "): OFF", 72,
         end)
     end
 end)
+yC += 32
 
-AddPanelBtn(p3, "Jump Preset: " .. tostring(State.JumpPower), 104, function(b)
+jumpPresetBtn = AddPanelBtn(p3, "Jump Preset: " .. tostring(State.JumpPower), yC, function()
     State.JumpIdx = (State.JumpIdx % #JumpPresets) + 1
     State.JumpPower = JumpPresets[State.JumpIdx]
-    b.Text = "Jump Preset: " .. tostring(State.JumpPower)
-    if jumpBtn then
-        jumpBtn.Text = "Jump (" .. tostring(State.JumpPower) .. "): " .. (State.JumpOn and "ON" or "OFF")
-    end
+    SyncJumpUI()
 end)
+yC += 32
 
-AddPanelBtn(p3, "Fly: OFF", 136, function(b)
+jumpInputBox = AddInputBox(p3, "Type custom jump (e.g. 120)...", tostring(State.JumpPower), yC, function(box)
+    local val = math.clamp(ParseNonNegNumber(box.Text, State.JumpPower), 0, 600)
+    State.JumpPower = val
+    State.JumpOn = true
+    SetToggleVisual(jumpBtn, true)
+    SyncJumpUI()
+end)
+yC += 35
+
+AddPanelBtn(p3, "Fly: OFF", yC, function(b)
     State.FlyOn = not State.FlyOn
     b.Text = "Fly: " .. (State.FlyOn and "ON" or "OFF")
     SetToggleVisual(b, State.FlyOn)
@@ -2103,8 +2620,9 @@ AddPanelBtn(p3, "Fly: OFF", 136, function(b)
         StopFly()
     end
 end)
+yC += 32
 
-AddPanelBtn(p3, "Jeep Fly: OFF", 168, function(b)
+AddPanelBtn(p3, "Jeep Fly: OFF", yC, function(b)
     State.JeepFlyOn = not State.JeepFlyOn
     b.Text = "Jeep Fly: " .. (State.JeepFlyOn and "ON" or "OFF")
     SetToggleVisual(b, State.JeepFlyOn)
@@ -2112,18 +2630,19 @@ AddPanelBtn(p3, "Jeep Fly: OFF", 168, function(b)
         StopJeepFly()
     end
 end)
+yC += 32
 
-AddPanelBtn(p3, "NoClip: OFF", 200, function(b)
+AddPanelBtn(p3, "NoClip: OFF", yC, function(b)
     State.NoClipOn = not State.NoClipOn
     b.Text = "NoClip: " .. (State.NoClipOn and "ON" or "OFF")
     SetToggleVisual(b, State.NoClipOn)
     ApplyNoClip(State.NoClipOn)
 end)
 
--- PANEL 4: UTILITIES & FUN GEAR
+-- PANEL 4: UTILITIES & WEAPONS
 local p4 = panels[4]
 
-AddPanelBtn(p4, "Full Bright: OFF", 8, function(b)
+AddPanelBtn(p4, "Full Bright: OFF", 6, function(b)
     State.FullBright = not State.FullBright
     b.Text = "Full Bright: " .. (State.FullBright and "ON" or "OFF")
     SetToggleVisual(b, State.FullBright)
@@ -2134,7 +2653,7 @@ AddPanelBtn(p4, "Full Bright: OFF", 8, function(b)
     end
 end)
 
-AddPanelBtn(p4, "X-Ray: OFF", 40, function(b)
+AddPanelBtn(p4, "X-Ray: OFF", 39, function(b)
     State.XRayOn = not State.XRayOn
     b.Text = "X-Ray: " .. (State.XRayOn and "ON" or "OFF")
     SetToggleVisual(b, State.XRayOn)
@@ -2150,32 +2669,38 @@ AddPanelBtn(p4, "Jeep Unstick", 72, function(b)
     task.delay(1.2, function() if b and b.Parent then b.Text = "Jeep Unstick" end end)
 end)
 
-local afkBtn = AddPanelBtn(p4, "Anti-AFK: ON", 104, function(b)
+local afkBtn = AddPanelBtn(p4, "Anti-AFK: ON", 105, function(b)
     State.AntiAfkOn = not State.AntiAfkOn
     b.Text = "Anti-AFK: " .. (State.AntiAfkOn and "ON" or "OFF")
     SetToggleVisual(b, State.AntiAfkOn)
 end)
 SetToggleVisual(afkBtn, State.AntiAfkOn)
 
-AddSectionHeader(p4, "FUN GEAR", 138)
+AddSectionHeader(p4, "WEAPONS", 140)
 
-AddPanelBtn(p4, "Give Sword", 160, function()
-    GiveFunGear("sword")
+AddPanelBtn(p4, "Weapon: " .. State.SelectedGear.Name, 164, function(b)
+    TogglePopup(CommonGearList, function(chosenEntry)
+        if type(chosenEntry) == "table" then
+            State.SelectedGear = chosenEntry
+            b.Text = "Weapon: " .. chosenEntry.Name
+        end
+    end)
 end)
 
-AddPanelBtn(p4, "Give Gun", 192, function()
-    GiveFunGear("gun")
+AddPanelBtn(p4, "Spawn Weapon", 197, function()
+    SpawnSelectedGear()
 end)
 
 gearStatusRef = Instance.new("TextLabel")
-gearStatusRef.Size = UDim2.new(0.90, 0, 0, 18)
-gearStatusRef.Position = UDim2.new(0.03, 0, 0, 224)
+gearStatusRef.Size = UDim2.new(0.94, 0, 0, 18)
+gearStatusRef.Position = UDim2.new(0.03, 0, 0, 230)
 gearStatusRef.BackgroundTransparency = 1
 gearStatusRef.TextColor3 = Theme.SunGold
 gearStatusRef.Font = Enum.Font.GothamBold
 gearStatusRef.TextSize = 10
-gearStatusRef.Text = ""
-gearStatusRef.ZIndex = 4
+gearStatusRef.TextTruncate = Enum.TextTruncate.AtEnd
+gearStatusRef.Text = "RMB=scope | V=lock | U=unlock"
+gearStatusRef.ZIndex = 5
 gearStatusRef.Parent = p4
 
 pcall(function()
@@ -2251,6 +2776,15 @@ pcall(function()
         end
         if State.JeepFlyOn then
             StepJeepFly()
+        end
+        if centerLockWanted then
+            pcall(function()
+                UserInputService.MouseIconEnabled = false
+                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+            end)
+        end
+        if scoped and activeTool and activeIsSniper then
+            SetToolViewHidden(activeTool, true)
         end
         pcall(function()
             local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
