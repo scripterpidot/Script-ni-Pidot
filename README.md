@@ -1,2 +1,0 @@
-# Script-ni-Pidot
-gager
