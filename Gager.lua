@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local VirtualUser = game:GetService("VirtualUser")
+local InsertService = game:GetService("InsertService")
 
 local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local pgui = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 15)
@@ -35,7 +36,7 @@ local DropOffList = {
     "Guiguinto Drop Off"
 }
 
--- Fare Tables: { keywords, regular, discounted }
+-- Fare Tables: { keys, reg, disc }
 local FareTable = {
     ["Bulakan to Malolos"] = {
         { keys = { "maysantol", "san nicolas", "pitpitan" }, reg = 14, disc = 12 },
@@ -72,14 +73,14 @@ local State = {
     Bayad = 0,
     Ilan = 1,
     Disc = 0, -- 0 = regular, 1 = discounted
-    ManualFare = nil, -- nil = auto-detect fare, number = manual override
+    ManualFare = nil,
     DetectedDest = "",
 
     -- Pabarya / Pabuo state
     PabaryaAmount = 0,
     PabuoAmount = 0,
 
-    -- Character state
+    -- Character & Jeep Flight state
     SpeedOn = false,
     SpeedIdx = 2,
     WalkSpeed = 32,
@@ -88,6 +89,8 @@ local State = {
     JumpPower = 65,
     FlyOn = false,
     FlySpeed = 42,
+    JeepFlyOn = false,
+    JeepFlySpeed = 65,
     NoClipOn = false,
 
     -- Utility state
@@ -224,22 +227,21 @@ local function TPToCFrame(cf)
     end)
 end
 
-local function TPToJeepSeat()
-    local jeep, driveSeat = GetMyJeep()
+-- Teleport jeepney to player's position
+local function TPJeepToMe()
+    local jeep = GetMyJeep()
     if not jeep then return false end
+    local ok = false
     pcall(function()
         local char = lp.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if driveSeat and driveSeat:IsA("BasePart") and hum and not driveSeat.Occupant then
-            root.CFrame = driveSeat.CFrame + Vector3.new(0, 3, 0)
-            driveSeat:Sit(hum)
-        elseif root then
-            local pivot = jeep:GetPivot()
-            root.CFrame = pivot * CFrame.new(0, 5, 0)
-        end
+        if not root then return end
+        local _, yRot, _ = root.CFrame:ToEulerAnglesYXZ()
+        local targetCF = CFrame.new(root.Position + (root.CFrame.LookVector * 10) + Vector3.new(0, 2, 0)) * CFrame.Angles(0, yRot, 0)
+        jeep:PivotTo(targetCF)
+        ok = true
     end)
-    return true
+    return ok
 end
 
 local function UnstickMyJeep()
@@ -386,7 +388,6 @@ local function GetFarmPoints(routeLabel, mode)
     return pts
 end
 
--- Named Terminal & Drop-Off Finders
 local function FindNamedLocationCF(exactLabel, isDropOff)
     local result = nil
     local low = string.lower(exactLabel)
@@ -532,13 +533,22 @@ local function FindKeywordAreaCF(keywords)
                     for _, d in ipairs(root:GetDescendants()) do
                         if not (jeepFolder and d:IsDescendantOf(jeepFolder)) then
                             local full = string.lower(d:GetFullName())
-                            if string.find(full, kw, 1, true) then
-                                if d:IsA("BasePart") then
-                                    result = d.CFrame + Vector3.new(0, 4, 0)
+                            local txtMatch = false
+                            if d:IsA("TextLabel") or d:IsA("TextButton") then
+                                txtMatch = string.find(string.lower(tostring(d.Text or "")), kw, 1, true) ~= nil
+                            elseif d:IsA("ProximityPrompt") then
+                                txtMatch = string.find(string.lower(tostring(d.ObjectText or "") .. " " .. tostring(d.ActionText or "")), kw, 1, true) ~= nil
+                            end
+                            if string.find(full, kw, 1, true) or txtMatch then
+                                local anchor = d:IsA("BasePart") and d
+                                    or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
+                                    or (d.Parent and d.Parent:IsA("BasePart") and d.Parent)
+                                    or (d.Parent and d.Parent:IsA("Model") and (d.Parent.PrimaryPart or d.Parent:FindFirstChildWhichIsA("BasePart", true)))
+                                if anchor then
+                                    result = anchor.CFrame + Vector3.new(0, 4, 0)
                                     return
                                 elseif d:IsA("Model") then
-                                    local bp = d:FindFirstChildWhichIsA("BasePart", true)
-                                    result = bp and (bp.CFrame + Vector3.new(0, 4, 0)) or (d:GetPivot() * CFrame.new(0, 4, 0))
+                                    result = d:GetPivot() * CFrame.new(0, 4, 0)
                                     return
                                 end
                             end
@@ -556,7 +566,65 @@ local function FindTalyerCF()
 end
 
 local function FindLTOCF()
-    return FindKeywordAreaCF({ "lto", "land transportation", "license", "licensing", "registration" })
+    return FindKeywordAreaCF({ "lto", "land transportation", "transportation office", "registration", "plate" })
+end
+
+local function FindGasStationCF()
+    return FindKeywordAreaCF({ "gas", "petrol", "fuel", "station", "shell", "petron", "caltex", "seaoil", "phoenix" })
+end
+
+local function TPToMoneyNPC(mode)
+    local keywords = (mode == "pabuo")
+        and { "pabuo", "buo", "bundle" }
+        or { "pabarya", "barya", "break", "sukli", "change" }
+    local moved = false
+    pcall(function()
+        local jeepFolder = workspace:FindFirstChild("Jeepnies")
+        for _, d in ipairs(workspace:GetDescendants()) do
+            if not (jeepFolder and d:IsDescendantOf(jeepFolder)) then
+                local isOwnChar = lp.Character and d:IsDescendantOf(lp.Character)
+                if not isOwnChar then
+                    local full = string.lower(d:GetFullName())
+                    local promptText = ""
+                    if d:IsA("ProximityPrompt") then
+                        promptText = string.lower(tostring(d.ObjectText or "") .. " " .. tostring(d.ActionText or ""))
+                    elseif d:IsA("BillboardGui") then
+                        for _, lbl in ipairs(d:GetDescendants()) do
+                            if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
+                                promptText = promptText .. " " .. string.lower(tostring(lbl.Text or ""))
+                            end
+                        end
+                    end
+
+                    local matched = false
+                    for _, kw in ipairs(keywords) do
+                        if string.find(full, kw, 1, true) or string.find(promptText, kw, 1, true) then
+                            matched = true
+                            break
+                        end
+                    end
+
+                    if matched then
+                        local targetPart = d:IsA("BasePart") and d
+                            or (d:IsA("Model") and (d:FindFirstChild("HumanoidRootPart", true) or d:FindFirstChildWhichIsA("BasePart", true)))
+                            or (d.Parent and d.Parent:IsA("BasePart") and d.Parent)
+                            or (d.Parent and d.Parent:IsA("Model") and (d.Parent:FindFirstChild("HumanoidRootPart", true) or d.Parent:FindFirstChildWhichIsA("BasePart", true)))
+                        if targetPart then
+                            TPToCFrame(targetPart.CFrame * CFrame.new(0, 0, 4) + Vector3.new(0, 2, 0))
+                            if d:IsA("ProximityPrompt") and fireproximityprompt then
+                                task.delay(0.2, function() pcall(fireproximityprompt, d) end)
+                            elseif d:IsA("ClickDetector") and fireclickdetector then
+                                task.delay(0.2, function() pcall(fireclickdetector, d) end)
+                            end
+                            moved = true
+                            return
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    return moved
 end
 
 -- Rate-Limit Guard & Auto Take
@@ -565,6 +633,7 @@ local sukliResultRef = nil
 local fareBoxRef = nil
 local pabaryaStatusRef = nil
 local pabuoStatusRef = nil
+local gearStatusRef = nil
 
 local lastFastAlertTime = 0
 local seenFastSources = {}
@@ -761,6 +830,8 @@ local function ExecutePabaryaConfirm(amount)
         if pabaryaStatusRef then pabaryaStatusRef.Text = "enter amount first" end
         return
     end
+    TPToMoneyNPC("pabarya")
+    task.wait(0.25)
     if HasFreshClickingTooFastMessage() then
         if pabaryaStatusRef then pabaryaStatusRef.Text = "rate limited - wait" end
         return
@@ -798,6 +869,8 @@ local function ExecutePabuoConfirm(amount)
         if pabuoStatusRef then pabuoStatusRef.Text = "enter amount first" end
         return
     end
+    TPToMoneyNPC("pabuo")
+    task.wait(0.25)
     if HasFreshClickingTooFastMessage() then
         if pabuoStatusRef then pabuoStatusRef.Text = "rate limited - wait" end
         return
@@ -829,7 +902,111 @@ local function ExecutePabuoConfirm(amount)
     end
 end
 
--- NoClip, Fly & X-Ray
+-- Fun Swords & Guns Helper
+local function GiveFunGear(kind)
+    local backpack = lp:FindFirstChildOfClass("Backpack")
+    if not backpack then
+        if gearStatusRef then gearStatusRef.Text = "Backpack missing" end
+        return
+    end
+
+    local givenName = nil
+    pcall(function()
+        if kind == "sword" then
+            local tool = Instance.new("Tool")
+            tool.Name = "Pidot Katana"
+            tool.RequiresHandle = true
+
+            local handle = Instance.new("Part")
+            handle.Name = "Handle"
+            handle.Size = Vector3.new(0.25, 0.25, 4.2)
+            handle.Material = Enum.Material.Metal
+            handle.Color = Color3.fromRGB(220, 225, 235)
+            handle.Parent = tool
+
+            tool.Activated:Connect(function()
+                local char = lp.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if not root then return end
+                handle.CFrame = handle.CFrame * CFrame.Angles(0, math.rad(35), 0)
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= lp and plr.Character then
+                        local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+                        local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+                        if tRoot and tHum and (tRoot.Position - root.Position).Magnitude <= 10 then
+                            local dir = (tRoot.Position - root.Position).Unit
+                            tRoot.AssemblyLinearVelocity = dir * 55 + Vector3.new(0, 28, 0)
+                            tHum:TakeDamage(15)
+                        end
+                    end
+                end
+            end)
+
+            tool.Parent = backpack
+            givenName = tool.Name
+        elseif kind == "gun" then
+            local tool = Instance.new("Tool")
+            tool.Name = "Pidot Blaster"
+            tool.RequiresHandle = true
+
+            local handle = Instance.new("Part")
+            handle.Name = "Handle"
+            handle.Size = Vector3.new(0.35, 0.55, 1.4)
+            handle.Material = Enum.Material.Neon
+            handle.Color = Color3.fromRGB(252, 209, 22)
+            handle.Parent = tool
+
+            tool.Activated:Connect(function()
+                local char = lp.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local cam = workspace.CurrentCamera
+                if not root or not cam then return end
+
+                local origin = handle.Position + cam.CFrame.LookVector * 1.5
+                local dir = cam.CFrame.LookVector.Unit
+
+                local bolt = Instance.new("Part")
+                bolt.Size = Vector3.new(0.22, 0.22, 1.6)
+                bolt.Material = Enum.Material.Neon
+                bolt.Color = Color3.fromRGB(206, 17, 38)
+                bolt.Anchored = true
+                bolt.CanCollide = false
+                bolt.CFrame = CFrame.lookAt(origin, origin + dir)
+                bolt.Parent = workspace
+
+                task.spawn(function()
+                    for step = 1, 24 do
+                        if not bolt.Parent then break end
+                        bolt.CFrame = bolt.CFrame + (dir * 6)
+                        for _, plr in ipairs(Players:GetPlayers()) do
+                            if plr ~= lp and plr.Character then
+                                local tRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+                                local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+                                if tRoot and tHum and (tRoot.Position - bolt.Position).Magnitude <= 5 then
+                                    tRoot.AssemblyLinearVelocity = dir * 65 + Vector3.new(0, 22, 0)
+                                    tHum:TakeDamage(20)
+                                    bolt:Destroy()
+                                    return
+                                end
+                            end
+                        end
+                        task.wait(0.02)
+                    end
+                    if bolt.Parent then bolt:Destroy() end
+                end)
+            end)
+
+            tool.Parent = backpack
+            givenName = tool.Name
+        end
+    end)
+
+    if gearStatusRef then
+        gearStatusRef.Text = givenName and ("Added: " .. givenName) or "Failed to add gear"
+    end
+end
+
+-- NoClip, Character Fly & Jeep Fly
 local savedCanCollide = {}
 local function ApplyNoClip(enabled)
     pcall(function()
@@ -917,6 +1094,73 @@ local function StepFly()
     end)
 end
 
+local jeepFlyBv, jeepFlyBg = nil, nil
+local function StopJeepFly()
+    pcall(function()
+        if jeepFlyBv then jeepFlyBv:Destroy() jeepFlyBv = nil end
+        if jeepFlyBg then jeepFlyBg:Destroy() jeepFlyBg = nil end
+    end)
+end
+
+local function StepJeepFly()
+    if not State.JeepFlyOn then
+        StopJeepFly()
+        return
+    end
+    pcall(function()
+        local jeep, driveSeat = GetMyJeep()
+        local char = lp.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local cam = workspace.CurrentCamera
+        if not jeep or not hum or not cam then
+            StopJeepFly()
+            return
+        end
+
+        local anchor = (driveSeat and driveSeat:IsA("BasePart") and driveSeat)
+            or jeep.PrimaryPart
+            or jeep:FindFirstChildWhichIsA("BasePart", true)
+        if not anchor then return end
+
+        if not jeepFlyBv or not jeepFlyBv.Parent then
+            jeepFlyBv = Instance.new("BodyVelocity")
+            jeepFlyBv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+            jeepFlyBv.Velocity = Vector3.zero
+            jeepFlyBv.Parent = anchor
+        end
+        if not jeepFlyBg or not jeepFlyBg.Parent then
+            jeepFlyBg = Instance.new("BodyGyro")
+            jeepFlyBg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+            jeepFlyBg.P = 4000
+            jeepFlyBg.Parent = anchor
+        end
+
+        local moveDir = hum.MoveDirection
+        local vert = 0
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vert += 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vert -= 1 end
+
+        local vel = Vector3.zero
+        if moveDir.Magnitude > 0.05 then
+            vel += (cam.CFrame.LookVector * moveDir.Z + cam.CFrame.RightVector * moveDir.X).Unit * State.JeepFlySpeed
+            if vert == 0 then
+                vel = Vector3.new(vel.X, cam.CFrame.LookVector.Y * moveDir.Magnitude * State.JeepFlySpeed * 0.4, vel.Z)
+            end
+        end
+        if vert ~= 0 then
+            vel = Vector3.new(vel.X, vert * State.JeepFlySpeed * 0.75, vel.Z)
+        end
+
+        jeepFlyBv.Velocity = vel
+        local lookFlat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        if lookFlat.Magnitude > 0.01 then
+            jeepFlyBg.CFrame = CFrame.lookAt(anchor.Position, anchor.Position + lookFlat.Unit)
+        else
+            jeepFlyBg.CFrame = anchor.CFrame
+        end
+    end)
+end
+
 local savedXRay = {}
 local function ApplyXRay(enabled)
     pcall(function()
@@ -973,7 +1217,6 @@ local function StyleStroke(inst, color, thick)
     s.Parent = inst
 end
 
--- Jeepney Sarao Decorative Stripe Strip (Blue / Gold / Red / White)
 local function AddJeepneyTrim(parentFrame, yPos, height)
     local strip = Instance.new("Frame")
     strip.Size = UDim2.new(1, -8, 0, height or 4)
@@ -1044,7 +1287,6 @@ minBtn.Parent = panel
 StyleCorner(minBtn, 6)
 StyleStroke(minBtn, Theme.SunGold, 1)
 
--- Jeepney border stripes at top (below header) and bottom of panel
 AddJeepneyTrim(panel, 28, 4)
 AddJeepneyTrim(panel, 338, 4)
 
@@ -1077,7 +1319,7 @@ local popLayout = Instance.new("UIListLayout")
 popLayout.Padding = UDim.new(0, 3)
 popLayout.Parent = popup
 
--- Spawnable Sub-Panels (Sukli Counter, Auto Pabarya, Auto Pabuo)
+-- Spawnable Sub-Panels (Sukli Counter, Pabarya, Pabuo)
 local subContainer = Instance.new("Frame")
 subContainer.Size = UDim2.new(0, 222, 0, 204)
 subContainer.Position = UDim2.new(1, 6, 0, 0)
@@ -1143,10 +1385,10 @@ local function OpenSubPanel(modeName)
         subContainer.Size = UDim2.new(0, 222, 0, 200)
         RefreshSukliText()
     elseif modeName == "pabarya" then
-        subTitle.Text = "Auto Pabarya"
+        subTitle.Text = "Pabarya"
         subContainer.Size = UDim2.new(0, 214, 0, 130)
     elseif modeName == "pabuo" then
-        subTitle.Text = "Auto Pabuo"
+        subTitle.Text = "Pabuo"
         subContainer.Size = UDim2.new(0, 214, 0, 130)
     end
     subContainer.Visible = true
@@ -1250,7 +1492,7 @@ for i = 1, 4 do
     panels[i] = sf
 end
 
-local tabNames = { "Farm", "TP", "Char", "Util" }
+local tabNames = { "Farm", "TP", "Char", "Tools" }
 for i, tName in ipairs(tabNames) do
     local tb = Instance.new("TextButton")
     tb.Size = UDim2.new(0.23, 0, 0, 24)
@@ -1354,7 +1596,7 @@ local function AddSectionHeader(parentPanel, text, y)
     return lbl
 end
 
--- Populate Sukli Counter Sub-Panel (Bayad, Ilan, Disc, Optional Fare, Sukli Display)
+-- Populate Sukli Counter Sub-Panel
 local function MakeSubRowBox(parent, lblText, defaultVal, placeholderText, y, onChange)
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(0.36, 0, 0, 24)
@@ -1430,7 +1672,7 @@ sukliResultRef.Parent = sukliSub
 StyleCorner(sukliResultRef, 6)
 StyleStroke(sukliResultRef, Theme.SunGold, 1)
 
--- Populate Auto Pabarya Sub-Panel
+-- Populate Pabarya Sub-Panel
 local pabaryaBox = Instance.new("TextBox")
 pabaryaBox.Size = UDim2.new(0.9, 0, 0, 25)
 pabaryaBox.Position = UDim2.new(0.05, 0, 0, 4)
@@ -1477,7 +1719,7 @@ pabaryaConfirmBtn.MouseButton1Click:Connect(function()
     ExecutePabaryaConfirm(State.PabaryaAmount)
 end)
 
--- Populate Auto Pabuo Sub-Panel
+-- Populate Pabuo Sub-Panel
 local pabuoBox = Instance.new("TextBox")
 pabuoBox.Size = UDim2.new(0.9, 0, 0, 25)
 pabuoBox.Position = UDim2.new(0.05, 0, 0, 4)
@@ -1586,11 +1828,11 @@ AddPanelBtn(p1, "Sukli Counter >", 200, function()
     OpenSubPanel("sukli")
 end)
 
-AddPanelBtn(p1, "Auto Pabarya >", 230, function()
+AddPanelBtn(p1, "Pabarya >", 230, function()
     OpenSubPanel("pabarya")
 end)
 
-AddPanelBtn(p1, "Auto Pabuo >", 260, function()
+AddPanelBtn(p1, "Pabuo >", 260, function()
     OpenSubPanel("pabuo")
 end)
 
@@ -1671,11 +1913,23 @@ AddPanelBtn(p2, "LTO", yTP, function(b)
 end)
 yTP += 30
 
-AddPanelBtn(p2, "Jeep Seat", yTP, function(b)
-    if TPToJeepSeat() then
-        b.Text = "Jeep Seat (OK)"
+AddPanelBtn(p2, "Gas Station", yTP, function(b)
+    local cf = FindGasStationCF()
+    if cf then
+        TPToCFrame(cf)
+        b.Text = "Gas Station (OK)"
     else
-        b.Text = "Jeep Seat (?)"
+        b.Text = "Gas Station (?)"
+    end
+    task.delay(1.2, function() if b and b.Parent then b.Text = "Gas Station" end end)
+end)
+yTP += 30
+
+AddPanelBtn(p2, "Jeep Seat", yTP, function(b)
+    if TPJeepToMe() then
+        b.Text = "Jeep TP'd to You"
+    else
+        b.Text = "Jeep Missing"
     end
     task.delay(1.2, function() if b and b.Parent then b.Text = "Jeep Seat" end end)
 end)
@@ -1700,9 +1954,10 @@ StyleCorner(playerBox, 6)
 StyleStroke(playerBox, Theme.SunGold, 0.9)
 yTP += 30
 
+local tpBtnY = yTP
 local tpPlayerStatus = Instance.new("TextLabel")
 tpPlayerStatus.Size = UDim2.new(0.90, 0, 0, 18)
-tpPlayerStatus.Position = UDim2.new(0.03, 0, 0, yTP + 30)
+tpPlayerStatus.Position = UDim2.new(0.03, 0, 0, tpBtnY + 30)
 tpPlayerStatus.BackgroundTransparency = 1
 tpPlayerStatus.TextColor3 = Theme.SunGold
 tpPlayerStatus.Font = Enum.Font.GothamBold
@@ -1730,7 +1985,7 @@ local function FindPlayerByQuery(query)
     return nil
 end
 
-AddPanelBtn(p2, "TP to Player", yTP, function()
+AddPanelBtn(p2, "TP to Player", tpBtnY, function()
     local target = FindPlayerByQuery(playerBox.Text)
     if not target then
         tpPlayerStatus.TextColor3 = Theme.BgCrimson
@@ -1749,7 +2004,7 @@ AddPanelBtn(p2, "TP to Player", yTP, function()
     tpPlayerStatus.Text = "Teleported to " .. target.Name
 end)
 
--- PANEL 3: CHARACTERS
+-- PANEL 3: CHARACTERS & JEEP FLY
 local p3 = panels[3]
 
 local speedBtn
@@ -1808,14 +2063,23 @@ AddPanelBtn(p3, "Fly: OFF", 136, function(b)
     end
 end)
 
-AddPanelBtn(p3, "NoClip: OFF", 168, function(b)
+AddPanelBtn(p3, "Jeep Fly: OFF", 168, function(b)
+    State.JeepFlyOn = not State.JeepFlyOn
+    b.Text = "Jeep Fly: " .. (State.JeepFlyOn and "ON" or "OFF")
+    SetToggleVisual(b, State.JeepFlyOn)
+    if not State.JeepFlyOn then
+        StopJeepFly()
+    end
+end)
+
+AddPanelBtn(p3, "NoClip: OFF", 200, function(b)
     State.NoClipOn = not State.NoClipOn
     b.Text = "NoClip: " .. (State.NoClipOn and "ON" or "OFF")
     SetToggleVisual(b, State.NoClipOn)
     ApplyNoClip(State.NoClipOn)
 end)
 
--- PANEL 4: UTILITIES
+-- PANEL 4: UTILITIES & FUN GEAR
 local p4 = panels[4]
 
 AddPanelBtn(p4, "Full Bright: OFF", 8, function(b)
@@ -1851,6 +2115,26 @@ local afkBtn = AddPanelBtn(p4, "Anti-AFK: ON", 104, function(b)
     SetToggleVisual(b, State.AntiAfkOn)
 end)
 SetToggleVisual(afkBtn, State.AntiAfkOn)
+
+AddSectionHeader(p4, "FUN GEAR", 138)
+
+AddPanelBtn(p4, "Give Sword", 160, function()
+    GiveFunGear("sword")
+end)
+
+AddPanelBtn(p4, "Give Gun", 192, function()
+    GiveFunGear("gun")
+end)
+
+gearStatusRef = Instance.new("TextLabel")
+gearStatusRef.Size = UDim2.new(0.90, 0, 0, 18)
+gearStatusRef.Position = UDim2.new(0.03, 0, 0, 224)
+gearStatusRef.BackgroundTransparency = 1
+gearStatusRef.TextColor3 = Theme.SunGold
+gearStatusRef.Font = Enum.Font.GothamBold
+gearStatusRef.TextSize = 10
+gearStatusRef.Text = ""
+gearStatusRef.Parent = p4
 
 pcall(function()
     lp.Idled:Connect(function()
@@ -1922,6 +2206,9 @@ pcall(function()
         end
         if State.FlyOn then
             StepFly()
+        end
+        if State.JeepFlyOn then
+            StepJeepFly()
         end
         pcall(function()
             local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
