@@ -344,6 +344,22 @@ end
 
 local function GetFarmPoints(routeLabel, mode)
     local pts, seen = {}, {}
+    local normRoute = NormalizeRouteKey(routeLabel)
+    local isMalToBul = (normRoute == "Malolos to Bulakan")
+    local isBulToMal = (normRoute == "Bulakan to Malolos")
+
+    local function addPoint(part, keyPrefix)
+        if not (part and part:IsA("BasePart") and part.Parent) then return end
+        local k = tostring(keyPrefix or "") .. "_"
+            .. tostring(math.floor(part.Position.X / 12)) .. "_"
+            .. tostring(math.floor(part.Position.Y / 12)) .. "_"
+            .. tostring(math.floor(part.Position.Z / 12))
+        if not seen[k] then
+            seen[k] = true
+            table.insert(pts, part)
+        end
+    end
+
     pcall(function()
         local misc = GetMisc()
         local ps = misc and misc:FindFirstChild("PassengerSpawnPoints")
@@ -353,58 +369,93 @@ local function GetFarmPoints(routeLabel, mode)
         if mode == "DropOnly" then
             for _, rf in ipairs(targetRoots) do
                 for _, d in ipairs(rf:GetDescendants()) do
-                    if d:IsA("BasePart") and (
-                        string.find(string.lower(d.Name), "drop", 1, true)
-                        or string.find(string.lower(d.Name), "baba", 1, true)
-                    ) then
-                        local k = tostring(math.floor(d.Position.X / 20)) .. "_" .. tostring(math.floor(d.Position.Z / 20))
-                        if not seen[k] then
-                            seen[k] = true
-                            table.insert(pts, d)
+                    if d:IsA("BasePart") then
+                        local lowName = string.lower(d.Name)
+                        local lowFull = string.lower(d:GetFullName())
+                        if string.find(lowName, "drop", 1, true)
+                            or string.find(lowName, "baba", 1, true)
+                            or string.find(lowFull, "dropoff", 1, true)
+                            or string.find(lowFull, "drop_off", 1, true)
+                            or string.find(lowFull, "drop off", 1, true)
+                        then
+                            addPoint(d, "drop")
                         end
                     end
                 end
             end
         else
             for _, rf in ipairs(targetRoots) do
-                for _, ch in ipairs(rf:GetChildren()) do
-                    if ch:IsA("BasePart") then
-                        local k = tostring(math.floor(ch.Position.X / 15)) .. "_" .. tostring(math.floor(ch.Position.Z / 15))
-                        if not seen[k] then
-                            seen[k] = true
-                            table.insert(pts, ch)
+                local children = rf:GetChildren()
+                if isMalToBul then
+                    for i = #children, 1, -1 do
+                        local ch = children[i]
+                        if ch:IsA("BasePart") then
+                            addPoint(ch, "ch")
+                        else
+                            local sub = {}
+                            for _, d in ipairs(ch:GetDescendants()) do
+                                if d:IsA("BasePart") then table.insert(sub, d) end
+                            end
+                            for j = #sub, 1, -1 do
+                                addPoint(sub[j], ch.Name)
+                            end
                         end
-                    else
-                        local sub = {}
-                        for _, d in ipairs(ch:GetDescendants()) do
-                            if d:IsA("BasePart") then table.insert(sub, d) end
-                        end
-                        if #sub > 0 then
-                            local step = math.max(1, math.floor(#sub / 4))
-                            for i = 1, #sub, step do
-                                local p = sub[i]
-                                local k = ch.Name .. tostring(math.floor(p.Position.X / 15)) .. tostring(math.floor(p.Position.Z / 15))
-                                if not seen[k] then
-                                    seen[k] = true
-                                    table.insert(pts, p)
+                    end
+                else
+                    for _, ch in ipairs(children) do
+                        if ch:IsA("BasePart") then
+                            addPoint(ch, "ch")
+                        else
+                            for _, d in ipairs(ch:GetDescendants()) do
+                                if d:IsA("BasePart") then
+                                    addPoint(d, ch.Name)
                                 end
                             end
                         end
                     end
                 end
             end
+
             local tp = misc and misc:FindFirstChild("TerminalParts")
             if tp then
                 for _, tr in ipairs(tp:GetChildren()) do
-                    if NormalizeRouteKey(tr.Name) == NormalizeRouteKey(routeLabel) then
+                    if NormalizeRouteKey(tr.Name) == normRoute then
                         for _, d in ipairs(tr:GetDescendants()) do
-                            if d:IsA("BasePart") then table.insert(pts, d) end
+                            if d:IsA("BasePart") then
+                                addPoint(d, "term")
+                            end
                         end
                     end
                 end
             end
         end
     end)
+
+    -- If Malolos <-> Bulakan points are ordered along one axis, keep consistent traversal direction
+    if #pts > 1 and (isMalToBul or isBulToMal) then
+        local firstPos = pts[1].Position
+        local lastPos = pts[#pts].Position
+        local dx = math.abs(lastPos.X - firstPos.X)
+        local dz = math.abs(lastPos.Z - firstPos.Z)
+        if dx >= dz then
+            table.sort(pts, function(a, b)
+                if isMalToBul then
+                    return (lastPos.X >= firstPos.X) and (a.Position.X > b.Position.X) or (a.Position.X < b.Position.X)
+                else
+                    return (lastPos.X >= firstPos.X) and (a.Position.X < b.Position.X) or (a.Position.X > b.Position.X)
+                end
+            end)
+        else
+            table.sort(pts, function(a, b)
+                if isMalToBul then
+                    return (lastPos.Z >= firstPos.Z) and (a.Position.Z > b.Position.Z) or (a.Position.Z < b.Position.Z)
+                else
+                    return (lastPos.Z >= firstPos.Z) and (a.Position.Z < b.Position.Z) or (a.Position.Z > b.Position.Z)
+                end
+            end)
+        end
+    end
+
     return pts
 end
 
