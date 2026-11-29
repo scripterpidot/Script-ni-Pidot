@@ -4,7 +4,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local VirtualUser = game:GetService("VirtualUser")
-local InsertService = game:GetService("InsertService")
 
 local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local pgui = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 15)
@@ -63,7 +62,7 @@ local State = {
     AutoFarm = false,
     FarmMode = "AllRoute", -- "AllRoute" or "DropOnly"
     AutoOffEmpty = true,
-    EmptyGrace = 1,
+    EmptyGrace = 2,
     DelayIdx = 2,
     FarmDelay = 2.8,
     RouteName = "Bulakan to Malolos",
@@ -227,7 +226,6 @@ local function TPToCFrame(cf)
     end)
 end
 
--- Teleport jeepney to player's position
 local function TPJeepToMe()
     local jeep = GetMyJeep()
     if not jeep then return false end
@@ -1223,6 +1221,7 @@ local function AddJeepneyTrim(parentFrame, yPos, height)
     strip.Position = UDim2.new(0, 4, 0, yPos)
     strip.BackgroundTransparency = 1
     strip.BorderSizePixel = 0
+    strip.ZIndex = 3
     strip.Parent = parentFrame
 
     local segColors = {
@@ -1242,6 +1241,7 @@ local function AddJeepneyTrim(parentFrame, yPos, height)
         seg.Position = UDim2.new((idx - 1) / count, 0, 0, 0)
         seg.BackgroundColor3 = col
         seg.BorderSizePixel = 0
+        seg.ZIndex = 3
         seg.Parent = strip
     end
     return strip
@@ -1259,9 +1259,23 @@ panel.Size = UDim2.new(0, 246, 0, 344)
 panel.Position = UDim2.new(0.02, 0, 0.08, 0)
 panel.BackgroundColor3 = Theme.BgMain
 panel.BorderSizePixel = 0
+panel.ZIndex = 2
 panel.Parent = sg
 StyleCorner(panel, 8)
 StyleStroke(panel, Theme.SunGold, 1.5)
+
+-- Semi-transparent Philippine Flag backdrop behind panel content
+local flagBg = Instance.new("ImageLabel")
+flagBg.Name = "PHFlagWatermark"
+flagBg.Size = UDim2.new(1, 0, 1, 0)
+flagBg.Position = UDim2.new(0, 0, 0, 0)
+flagBg.BackgroundTransparency = 1
+flagBg.Image = "rbxassetid://0" -- Replace 0 with your uploaded Roblox flag asset ID
+flagBg.ImageTransparency = 0.82
+flagBg.ScaleType = Enum.ScaleType.Stretch
+flagBg.ZIndex = 1
+flagBg.Parent = panel
+StyleCorner(flagBg, 8)
 
 local titleBar = Instance.new("TextLabel")
 titleBar.Size = UDim2.new(1, -34, 0, 28)
@@ -1272,6 +1286,7 @@ titleBar.TextSize = 12
 titleBar.Text = "  Script ni Pidot [Del]"
 titleBar.TextXAlignment = Enum.TextXAlignment.Left
 titleBar.Active = true
+titleBar.ZIndex = 3
 titleBar.Parent = panel
 StyleCorner(titleBar, 8)
 
@@ -1283,6 +1298,7 @@ minBtn.TextColor3 = Theme.TextWhite
 minBtn.Font = Enum.Font.GothamBold
 minBtn.TextSize = 14
 minBtn.Text = "-"
+minBtn.ZIndex = 4
 minBtn.Parent = panel
 StyleCorner(minBtn, 6)
 StyleStroke(minBtn, Theme.SunGold, 1)
@@ -1299,6 +1315,7 @@ openBtn.Font = Enum.Font.GothamBold
 openBtn.TextSize = 12
 openBtn.Text = "Script ni Pidot [Del]"
 openBtn.Visible = false
+openBtn.ZIndex = 5
 openBtn.Parent = sg
 StyleCorner(openBtn, 8)
 StyleStroke(openBtn, Theme.SunGold, 1.5)
@@ -1311,6 +1328,7 @@ popup.BorderSizePixel = 0
 popup.ScrollBarThickness = 5
 popup.ScrollBarImageColor3 = Theme.SunGold
 popup.Visible = false
+popup.ZIndex = 6
 popup.Parent = panel
 StyleCorner(popup, 8)
 StyleStroke(popup, Theme.SunGold, 1.3)
@@ -1326,6 +1344,7 @@ subContainer.Position = UDim2.new(1, 6, 0, 0)
 subContainer.BackgroundColor3 = Theme.BgPopup
 subContainer.BorderSizePixel = 0
 subContainer.Visible = false
+subContainer.ZIndex = 6
 subContainer.Parent = panel
 StyleCorner(subContainer, 8)
 StyleStroke(subContainer, Theme.SunGold, 1.4)
@@ -1337,6 +1356,7 @@ subTitle.TextColor3 = Theme.SunGold
 subTitle.Font = Enum.Font.GothamBold
 subTitle.TextSize = 11
 subTitle.Text = "Sub-Panel"
+subTitle.ZIndex = 7
 subTitle.Parent = subContainer
 StyleCorner(subTitle, 8)
 
@@ -1350,6 +1370,7 @@ subCloseBtn.TextColor3 = Theme.TextWhite
 subCloseBtn.Font = Enum.Font.GothamBold
 subCloseBtn.TextSize = 12
 subCloseBtn.Text = "x"
+subCloseBtn.ZIndex = 8
 subCloseBtn.Parent = subContainer
 StyleCorner(subCloseBtn, 6)
 StyleStroke(subCloseBtn, Theme.SunGold, 0.9)
@@ -1359,6 +1380,7 @@ sukliSub.Size = UDim2.new(1, 0, 1, -32)
 sukliSub.Position = UDim2.new(0, 0, 0, 32)
 sukliSub.BackgroundTransparency = 1
 sukliSub.Visible = false
+sukliSub.ZIndex = 7
 sukliSub.Parent = subContainer
 
 local pabaryaSub = Instance.new("Frame")
@@ -1366,6 +1388,7 @@ pabaryaSub.Size = UDim2.new(1, 0, 1, -32)
 pabaryaSub.Position = UDim2.new(0, 0, 0, 32)
 pabaryaSub.BackgroundTransparency = 1
 pabaryaSub.Visible = false
+pabaryaSub.ZIndex = 7
 pabaryaSub.Parent = subContainer
 
 local pabuoSub = Instance.new("Frame")
@@ -1373,6 +1396,7 @@ pabuoSub.Size = UDim2.new(1, 0, 1, -32)
 pabuoSub.Position = UDim2.new(0, 0, 0, 32)
 pabuoSub.BackgroundTransparency = 1
 pabuoSub.Visible = false
+pabuoSub.ZIndex = 7
 pabuoSub.Parent = subContainer
 
 local function OpenSubPanel(modeName)
@@ -1488,11 +1512,12 @@ for i = 1, 4 do
     sf.CanvasSize = UDim2.new(0, 0, 0, 0)
     sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
     sf.Visible = (i == 1)
+    sf.ZIndex = 3
     sf.Parent = panel
     panels[i] = sf
 end
 
-local tabNames = { "Farm", "TP", "Char", "Tools" }
+local tabNames = { "Farm", "TP", "Char", "Util" }
 for i, tName in ipairs(tabNames) do
     local tb = Instance.new("TextButton")
     tb.Size = UDim2.new(0.23, 0, 0, 24)
@@ -1502,6 +1527,7 @@ for i, tName in ipairs(tabNames) do
     tb.Font = Enum.Font.GothamBold
     tb.TextSize = 11
     tb.Text = tName
+    tb.ZIndex = 4
     tb.Parent = panel
     StyleCorner(tb, 6)
     StyleStroke(tb, Theme.SunGold, 1)
@@ -1551,6 +1577,7 @@ local function TogglePopup(items, onSelect)
         b.TextSize = 11
         b.TextTruncate = Enum.TextTruncate.AtEnd
         b.Text = lbl
+        b.ZIndex = 7
         b.Parent = popup
         StyleCorner(b, 6)
         StyleStroke(b, Theme.SunGold, 0.9)
@@ -1573,6 +1600,7 @@ local function AddPanelBtn(parentPanel, text, y, fn)
     b.TextSize = 11
     b.TextTruncate = Enum.TextTruncate.AtEnd
     b.Text = text
+    b.ZIndex = 4
     b.Parent = parentPanel
     StyleCorner(b, 6)
     StyleStroke(b, Theme.SunGold, 0.9)
@@ -1591,6 +1619,7 @@ local function AddSectionHeader(parentPanel, text, y)
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 10
     lbl.Text = text
+    lbl.ZIndex = 4
     lbl.Parent = parentPanel
     StyleCorner(lbl, 4)
     return lbl
@@ -1607,6 +1636,7 @@ local function MakeSubRowBox(parent, lblText, defaultVal, placeholderText, y, on
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = 11
     lbl.Text = lblText
+    lbl.ZIndex = 8
     lbl.Parent = parent
 
     local box = Instance.new("TextBox")
@@ -1620,6 +1650,7 @@ local function MakeSubRowBox(parent, lblText, defaultVal, placeholderText, y, on
     box.TextSize = 11
     box.ClearTextOnFocus = false
     box.Text = defaultVal ~= nil and tostring(defaultVal) or ""
+    box.ZIndex = 8
     box.Parent = parent
     StyleCorner(box, 6)
     StyleStroke(box, Theme.SunGold, 0.9)
@@ -1668,6 +1699,7 @@ sukliResultRef.TextColor3 = Theme.SunGold
 sukliResultRef.Font = Enum.Font.GothamBold
 sukliResultRef.TextSize = 11
 sukliResultRef.Text = "Sukli: 0"
+sukliResultRef.ZIndex = 8
 sukliResultRef.Parent = sukliSub
 StyleCorner(sukliResultRef, 6)
 StyleStroke(sukliResultRef, Theme.SunGold, 1)
@@ -1684,6 +1716,7 @@ pabaryaBox.Font = Enum.Font.GothamBold
 pabaryaBox.TextSize = 11
 pabaryaBox.ClearTextOnFocus = false
 pabaryaBox.Text = ""
+pabaryaBox.ZIndex = 8
 pabaryaBox.Parent = pabaryaSub
 StyleCorner(pabaryaBox, 6)
 StyleStroke(pabaryaBox, Theme.SunGold, 0.9)
@@ -1700,6 +1733,7 @@ pabaryaConfirmBtn.TextColor3 = Theme.SunGold
 pabaryaConfirmBtn.Font = Enum.Font.GothamBold
 pabaryaConfirmBtn.TextSize = 11
 pabaryaConfirmBtn.Text = "Confirm"
+pabaryaConfirmBtn.ZIndex = 8
 pabaryaConfirmBtn.Parent = pabaryaSub
 StyleCorner(pabaryaConfirmBtn, 6)
 StyleStroke(pabaryaConfirmBtn, Theme.SunGold, 0.9)
@@ -1712,6 +1746,7 @@ pabaryaStatusRef.TextColor3 = Theme.TextWhite
 pabaryaStatusRef.Font = Enum.Font.GothamBold
 pabaryaStatusRef.TextSize = 10
 pabaryaStatusRef.Text = "ready"
+pabaryaStatusRef.ZIndex = 8
 pabaryaStatusRef.Parent = pabaryaSub
 
 pabaryaConfirmBtn.MouseButton1Click:Connect(function()
@@ -1731,6 +1766,7 @@ pabuoBox.Font = Enum.Font.GothamBold
 pabuoBox.TextSize = 11
 pabuoBox.ClearTextOnFocus = false
 pabuoBox.Text = ""
+pabuoBox.ZIndex = 8
 pabuoBox.Parent = pabuoSub
 StyleCorner(pabuoBox, 6)
 StyleStroke(pabuoBox, Theme.SunGold, 0.9)
@@ -1747,6 +1783,7 @@ pabuoConfirmBtn.TextColor3 = Theme.SunGold
 pabuoConfirmBtn.Font = Enum.Font.GothamBold
 pabuoConfirmBtn.TextSize = 11
 pabuoConfirmBtn.Text = "Confirm"
+pabuoConfirmBtn.ZIndex = 8
 pabuoConfirmBtn.Parent = pabuoSub
 StyleCorner(pabuoConfirmBtn, 6)
 StyleStroke(pabuoConfirmBtn, Theme.SunGold, 0.9)
@@ -1759,6 +1796,7 @@ pabuoStatusRef.TextColor3 = Theme.TextWhite
 pabuoStatusRef.Font = Enum.Font.GothamBold
 pabuoStatusRef.TextSize = 10
 pabuoStatusRef.Text = "ready"
+pabuoStatusRef.ZIndex = 8
 pabuoStatusRef.Parent = pabuoSub
 
 pabuoConfirmBtn.MouseButton1Click:Connect(function()
@@ -1777,6 +1815,7 @@ paxLabel.TextColor3 = Theme.SunGold
 paxLabel.Font = Enum.Font.GothamBold
 paxLabel.TextSize = 11
 paxLabel.Text = "Passengers: 0"
+paxLabel.ZIndex = 4
 paxLabel.Parent = p1
 
 local farmBtn = AddPanelBtn(p1, "Auto Farm: OFF", 20, function(b)
@@ -1949,6 +1988,7 @@ playerBox.Font = Enum.Font.GothamBold
 playerBox.TextSize = 11
 playerBox.ClearTextOnFocus = false
 playerBox.Text = ""
+playerBox.ZIndex = 4
 playerBox.Parent = p2
 StyleCorner(playerBox, 6)
 StyleStroke(playerBox, Theme.SunGold, 0.9)
@@ -1963,6 +2003,7 @@ tpPlayerStatus.TextColor3 = Theme.SunGold
 tpPlayerStatus.Font = Enum.Font.GothamBold
 tpPlayerStatus.TextSize = 10
 tpPlayerStatus.Text = ""
+tpPlayerStatus.ZIndex = 4
 tpPlayerStatus.Parent = p2
 
 local function FindPlayerByQuery(query)
@@ -2134,6 +2175,7 @@ gearStatusRef.TextColor3 = Theme.SunGold
 gearStatusRef.Font = Enum.Font.GothamBold
 gearStatusRef.TextSize = 10
 gearStatusRef.Text = ""
+gearStatusRef.ZIndex = 4
 gearStatusRef.Parent = p4
 
 pcall(function()
