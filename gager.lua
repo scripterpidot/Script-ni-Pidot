@@ -1,1228 +1,272 @@
--- ============================================================================
--- SCRIPT NI PIDOT [DEL] — GAGER V2 (7-PART MODULAR ARCHITECTURE)
--- Tabs: [Farm] [TP] [Char] [Tools] [Extras]
--- ============================================================================
-
--- ============================================================================
--- [PART 1: CORE_CONFIG_AND_STATE]
--- ============================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local Lighting = game:GetService("Lighting")
-local VirtualUser = game:GetService("VirtualUser")
-local Workspace = game:GetService("Workspace")
+local Debris = game:GetService("Debris")
+local CoreGui = game:GetService("CoreGui")
 
 local lp = Players.LocalPlayer
-local playerGui = lp:WaitForChild("PlayerGui")
+local mouse = lp:GetMouse()
 
-local Core = {}
+local guiParent = (gethui and gethui()) or CoreGui
 
-Core.Routes = {
-	"Bulakan to Balagtas",
-	"Balagtas to Bulakan",
-	"Bulakan to Guiguinto",
-	"Guiguinto to Bulakan",
-	"Malolos to Bulakan",
-	"Bulakan to Malolos",
-}
-
-Core.Terminals = {
-	{ label = "Bulacan Terminal", keywords = { "bulacan terminal", "bulakan terminal", "terminal bulacan", "terminal bulakan" } },
-	{ label = "Guiguinto Terminal", keywords = { "guiguinto terminal", "terminal guiguinto" } },
-	{ label = "Balagtas Terminal", keywords = { "balagtas terminal", "terminal balagtas" } },
-	{ label = "Malolos Terminal", keywords = { "malolos terminal", "terminal malolos" } },
-}
-
-Core.DropOffs = {
-	{ label = "Bulacan Drop Off", keywords = { "bulacan drop", "bulakan drop", "bulacan baba", "bulakan baba", "bulacan para", "bulakan para" } },
-	{ label = "Balagtas Drop Off", keywords = { "balagtas drop", "balagtas baba", "balagtas para" } },
-	{ label = "Malolos Drop Off", keywords = { "malolos drop", "malolos baba", "malolos para" } },
-	{ label = "Guiguinto Drop Off", keywords = { "guiguinto drop", "guiguinto baba", "guiguinto para" } },
-}
-
-Core.Areas = {
-	{ label = "House/Spawn", keywords = { "house", "spawn", "bahay", "home" } },
-	{ label = "Talyer", keywords = { "talyer", "repair", "mechanic", "garage" } },
-	{ label = "LTO", keywords = { "lto" } },
-	{ label = "Gas Station", keywords = { "gas", "fuel", "petrol", "station" } },
-}
-
-Core.FareTable = {
-	["Bulakan to Balagtas"] = 25,
-	["Balagtas to Bulakan"] = 25,
-	["Bulakan to Guiguinto"] = 20,
-	["Guiguinto to Bulakan"] = 20,
-	["Malolos to Bulakan"] = 20,
-	["Bulakan to Malolos"] = 20,
-}
-
-Core.SpeedPresets = { 16, 28, 42, 65 }
-Core.JumpPresets = { 50, 75, 100, 140 }
-Core.DelayPresets = { 2.0, 2.8, 4.0 }
-
-Core.Weapons = {
-	"Pistol",
-	"Shotgun",
-	"SMG",
-	"Rifle",
-	"Sniper",
-	"Bat",
-	"Knife",
-	"Pipe",
-}
-
-Core.State = {
-	-- Farm
-	AutoFarm = false,
-	FarmMode = "Full Route", -- "Full Route" | "Drop-Offs Only"
-	AutoOffEmpty = true,
-	DelayIndex = 2,
-	RouteIndex = 1,
-	FarmStopIndex = 1,
-	AutoTake = false,
-	TakeRateLimitedUntil = 0,
-	LastPassengerCount = 0,
-
-	-- Sukli calculator
-	SukliBayad = 100,
-	SukliIlan = 1,
-	SukliDisc = 0,
-	SukliFare = 25,
-
-	-- TP
-	SelectedPlayerName = nil,
-	LastTPStatus = "Idle",
-
-	-- Char
-	SpeedOn = false,
-	SpeedPresetIndex = 1,
-	CustomSpeed = nil,
-
-	JumpOn = false,
-	JumpPresetIndex = 1,
-	CustomJump = nil,
-
-	FlyOn = false,
-	FlySpeed = 52,
-
-	JeepFlyOn = false,
-	JeepFlySpeed = 75,
-
-	NoClipOn = false,
-
-	-- Tools
-	FullBrightOn = false,
-	XRayOn = false,
-	AntiAFKOn = true,
-	FPSBoostOn = false,
-
-	-- Extras
-	SelectedWeapon = Core.Weapons[1],
-}
-
-local savedCanCollide = {}
-local savedLighting = nil
-local savedXRayTrans = {}
-local savedFPSApplied = false
-
-function Core.GetCharacter()
-	return lp.Character or lp.CharacterAdded:Wait()
+local function destroyOldGui(name)
+	local a = guiParent:FindFirstChild(name)
+	if a then a:Destroy() end
+	local pg = lp:FindFirstChildOfClass("PlayerGui")
+	if pg then
+		local b = pg:FindFirstChild(name)
+		if b then b:Destroy() end
+	end
 end
 
-function Core.GetHumanoid()
+destroyOldGui("ScriptNiPidot_GagerV2")
+
+local WeaponDecalRefs = {
+	["Desert Eagle"] = "",
+	["M4A1"] = "",
+	["Barrett"] = "",
+}
+
+local AreaTeleports = {
+	{
+		area = "Bulacan",
+		spots = {
+			{ label = "Terminal (To Guiguinto)", pos = Vector3.new(-14.79, 12.83, -3018.69) },
+			{ label = "Terminal (To Balagtas)", pos = Vector3.new(-632.37, 14.74, -3206.32) },
+			{ label = "Terminal (To Malolos)", pos = Vector3.new(-1205.33, 13.08, -3020.24) },
+			{ label = "Drop-off", pos = Vector3.new(-1477.34, 12.91, -3459.75) },
+			{ label = "Gas Station", pos = Vector3.new(-593.26, 12.91, -2836.77) },
+			{ label = "Sari-Sari Store", pos = Vector3.new(-1411.71, 13.86, -3026.21) },
+		},
+	},
+	{
+		area = "Balagtas",
+		spots = {
+			{ label = "Terminal (To Bulacan)", pos = Vector3.new(-3847.87, 12.71, 3142.61) },
+			{ label = "Drop-off", pos = Vector3.new(-3893.62, 12.84, 3309.32) },
+			{ label = "Gas Station", pos = Vector3.new(-3524.39, 13.81, 3146.65) },
+			{ label = "Sari-Sari Store", pos = Vector3.new(-3744.12, 13.08, 3164.77) },
+		},
+	},
+	{
+		area = "Guiguinto",
+		spots = {
+			{ label = "Terminal (To Bulacan)", pos = Vector3.new(1009.46, 12.71, 3189.37) },
+			{ label = "Drop-off", pos = Vector3.new(1079.90, 13.89, 3246.87) },
+			{ label = "Gas Station", pos = Vector3.new(1078.64, 13.89, 3249.84) },
+			{ label = "Sari-Sari Store", pos = Vector3.new(995.06, 12.97, 3195.20) },
+		},
+	},
+	{
+		area = "Malolos",
+		spots = {
+			{ label = "Terminal (To Bulacan)", pos = Vector3.new(17599.16, 12.91, -1204.12) },
+			{ label = "Drop-off", pos = Vector3.new(17782.41, 12.91, -1074.10) },
+			{ label = "Gas Station", pos = Vector3.new(9525.39, 13.44, -4991.11) },
+			{ label = "Sari-Sari Store", pos = Vector3.new(17970.17, 12.93, -883.77) },
+		},
+	},
+	{
+		area = "Facilities",
+		spots = {
+			{ label = "Talyer", pos = Vector3.new(-415.86, 12.84, 651.76) },
+			{ label = "LTO", pos = Vector3.new(1131.88, 12.76, 3110.63) },
+			{ label = "LTFRB", pos = Vector3.new(1121.93, 12.59, 3094.63) },
+		},
+	},
+}
+
+local bgMain = Color3.fromRGB(10, 10, 12)
+local bgCard = Color3.fromRGB(18, 18, 21)
+local bgRow = Color3.fromRGB(25, 25, 29)
+local fgWhite = Color3.fromRGB(245, 245, 248)
+local fgMuted = Color3.fromRGB(165, 165, 174)
+local accentRed = Color3.fromRGB(215, 38, 56)
+local borderSubtle = Color3.fromRGB(55, 55, 62)
+local bulletYellow = Color3.fromRGB(255, 232, 55)
+
+local walkSpeedVal = 16
+local jumpPowerVal = 50
+local shiftOnlyWalkSpeed = true
+local speedToggleEnabled = false
+local jumpToggleEnabled = false
+local noclipEnabled = false
+local flyEnabled = false
+local flySpeedVal = 75
+local npcChamsEnabled = false
+local autoFarmEnabled = false
+
+local keybinds = {
+	speed = nil,
+	jump = nil,
+	noclip = nil,
+	fly = nil,
+	npcchams = nil,
+	autofarm = nil,
+}
+
+local waitingBindFor = nil
+local bindButtons = {}
+local toggleRefreshers = {}
+local chamsMap = {}
+
+local function getCharParts()
 	local char = lp.Character
-	return char and char:FindFirstChildOfClass("Humanoid")
+	if not char then return nil, nil, nil end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return char, hrp, hum
 end
 
-function Core.GetRootPart()
-	local char = lp.Character
-	return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
-end
+local sg = Instance.new("ScreenGui")
+sg.Name = "ScriptNiPidot_GagerV2"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.Parent = guiParent
 
-function Core.GetCamera()
-	return Workspace.CurrentCamera
-end
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(430, 575)
+main.Position = UDim2.new(0.5, -215, 0.5, -287)
+main.BackgroundColor3 = bgMain
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = sg
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+local mainStroke = Instance.new("UIStroke", main)
+mainStroke.Color = accentRed
+mainStroke.Thickness = 1.5
 
-function Core.IsJeepCandidate(inst)
-	if not inst:IsA("Model") then
-		return false
-	end
-	local nameLower = string.lower(inst.Name)
-	if string.find(nameLower, "jeep", 1, true) or string.find(nameLower, "jeepney", 1, true) then
-		return true
-	end
-	local hum = inst:FindFirstChildOfClass("Humanoid")
-	local driveSeat = inst:FindFirstChildWhichIsA("VehicleSeat", true)
-	if driveSeat and not hum then
-		return true
-	end
-	return false
-end
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 38)
+topBar.BackgroundColor3 = bgCard
+topBar.BorderSizePixel = 0
+topBar.Parent = main
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
+local topStroke = Instance.new("UIStroke", topBar)
+topStroke.Color = borderSubtle
+topStroke.Thickness = 1
 
-function Core.GetMyJeep()
-	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-	-- If currently seated in a VehicleSeat or Seat inside a vehicle model
-	if hum and hum.SeatPart then
-		local seatParent = hum.SeatPart:FindFirstAncestorOfClass("Model")
-		if seatParent and seatParent ~= char then
-			return seatParent
-		end
-	end
-
-	-- Look for a jeep owned/tagged or in Workspace
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if Core.IsJeepCandidate(obj) then
-			local ownerVal = obj:FindFirstChild("Owner") or obj:FindFirstChild("Driver") or obj:FindFirstChild("Player")
-			if ownerVal and tostring(ownerVal.Value) == lp.Name then
-				return obj
-			end
-			if string.find(string.lower(obj.Name), string.lower(lp.Name), 1, true) then
-				return obj
-			end
-		end
-	end
-
-	-- Fallback: closest jeep model
-	local root = Core.GetRootPart()
-	local bestModel, bestDist = nil, math.huge
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if Core.IsJeepCandidate(obj) then
-			local prim = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-			if prim then
-				local dist = root and (prim.Position - root.Position).Magnitude or 0
-				if dist < bestDist then
-					bestDist = dist
-					bestModel = obj
-				end
-			end
-		end
-	end
-
-	return bestModel
-end
-
-function Core.GetJeepPrimaryPart(jeep)
-	if not jeep then
-		return nil
-	end
-	if jeep.PrimaryPart then
-		return jeep.PrimaryPart
-	end
-	local vs = jeep:FindFirstChildWhichIsA("VehicleSeat", true)
-	if vs then
-		return vs
-	end
-	return jeep:FindFirstChildWhichIsA("BasePart", true)
-end
-
-function Core.CountPassengers(jeep)
-	jeep = jeep or Core.GetMyJeep()
-	if not jeep then
-		return 0
-	end
-	local count = 0
-	for _, desc in ipairs(jeep:GetDescendants()) do
-		if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
-			local occ = desc.Occupant
-			if occ and occ.Parent and occ.Parent ~= lp.Character then
-				count += 1
-			end
-		end
-	end
-	return count
-end
-
-function Core.TPToCFrame(targetCF)
-	if typeof(targetCF) ~= "CFrame" then
-		return false
-	end
-	local jeep = Core.GetMyJeep()
-	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = Core.GetRootPart()
-
-	-- If driving a jeep, move the jeep cleanly and keep driver seated
-	if jeep and hum and hum.SeatPart and hum.SeatPart:IsDescendantOf(jeep) then
-		local prim = Core.GetJeepPrimaryPart(jeep)
-		if prim then
-			for _, part in ipairs(jeep:GetDescendants()) do
-				if part:IsA("BasePart") then
-					part.AssemblyLinearVelocity = Vector3.zero
-					part.AssemblyAngularVelocity = Vector3.zero
-				end
-			end
-			jeep:PivotTo(targetCF + Vector3.new(0, 2.5, 0))
-			return true
-		end
-	end
-
-	if root then
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.AssemblyLinearVelocity = Vector3.zero
-				part.AssemblyAngularVelocity = Vector3.zero
-			end
-		end
-		char:PivotTo(targetCF + Vector3.new(0, 3, 0))
-		return true
-	end
-
-	return false
-end
-
-function Core.FindMatchingPartOrModel(keywords)
-	local bestCF = nil
-	local bestScore = 0
-	local root = Core.GetRootPart()
-	local bestDist = math.huge
-
-	for _, inst in ipairs(Workspace:GetDescendants()) do
-		if inst:IsA("BasePart") or inst:IsA("Model") then
-			local lowerName = string.lower(inst.Name)
-			local score = 0
-			for _, kw in ipairs(keywords) do
-				if string.find(lowerName, string.lower(kw), 1, true) then
-					score += 1
-				end
-			end
-			if score > 0 then
-				local cf = nil
-				if inst:IsA("BasePart") then
-					cf = inst.CFrame
-				elseif inst:IsA("Model") then
-					local ok, pivot = pcall(function()
-						return inst:GetPivot()
-					end)
-					if ok then
-						cf = pivot
-					end
-				end
-				if cf then
-					local dist = root and (cf.Position - root.Position).Magnitude or 0
-					if score > bestScore or (score == bestScore and dist < bestDist) then
-						bestScore = score
-						bestDist = dist
-						bestCF = cf
-					end
-				end
-			end
-		end
-	end
-
-	return bestCF
-end
-
-function Core.FireProximityOrClick(container, filterTerms)
-	if not container then
-		return false
-	end
-	local triggered = false
-
-	for _, desc in ipairs(container:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") then
-			local textBlob = string.lower((desc.ActionText or "") .. " " .. (desc.ObjectText or "") .. " " .. desc.Name)
-			local matches = true
-			if filterTerms and #filterTerms > 0 then
-				matches = false
-				for _, term in ipairs(filterTerms) do
-					if string.find(textBlob, string.lower(term), 1, true) then
-						matches = true
-						break
-					end
-				end
-			end
-			if matches then
-				pcall(function()
-					fireproximityprompt(desc)
-				end)
-				triggered = true
-			end
-		elseif desc:IsA("ClickDetector") then
-			pcall(function()
-				fireclickdetector(desc)
-			end)
-			triggered = true
-		end
-	end
-
-	return triggered
-end
-
-function Core.ClickMatchingGuiButtons(matchTerms, avoidTerms)
-	local clicked = false
-	for _, gui in ipairs(playerGui:GetDescendants()) do
-		if (gui:IsA("TextButton") or gui:IsA("ImageButton")) and gui.Visible then
-			local txt = ""
-			if gui:IsA("TextButton") then
-				txt = string.lower(gui.Text or "")
-			end
-			local nameLow = string.lower(gui.Name or "")
-			local combined = txt .. " " .. nameLow
-
-			local blocked = false
-			if avoidTerms then
-				for _, bad in ipairs(avoidTerms) do
-					if string.find(combined, string.lower(bad), 1, true) then
-						blocked = true
-						break
-					end
-				end
-			end
-
-			if not blocked and matchTerms then
-				for _, good in ipairs(matchTerms) do
-					if string.find(combined, string.lower(good), 1, true) then
-						pcall(function()
-							if typeof(firesignal) == "function" then
-								firesignal(gui.MouseButton1Click)
-								firesignal(gui.Activated)
-							end
-						end)
-						clicked = true
-						break
-					end
-				end
-			end
-		end
-	end
-	return clicked
-end
-
-lp.CharacterAdded:Connect(function()
-	table.clear(savedCanCollide)
-	table.clear(savedXRayTrans)
-	Core.State.LastPassengerCount = 0
-end)
-
--- ============================================================================
--- [PART 2: THEME_AND_UI_FRAMEWORK]
--- ============================================================================
-local UI = {}
-
-UI.Theme = {
-	BgMain = Color3.fromRGB(8, 10, 12),
-	BgCard = Color3.fromRGB(13, 17, 15),
-	BgInput = Color3.fromRGB(18, 24, 21),
-	BgActive = Color3.fromRGB(0, 72, 34),
-	NeonGreen = Color3.fromRGB(0, 255, 102),
-	DimGreen = Color3.fromRGB(0, 175, 72),
-	TextMain = Color3.fromRGB(220, 255, 232),
-	TextMuted = Color3.fromRGB(120, 165, 138),
-	BorderGreen = Color3.fromRGB(0, 225, 90),
-	GlitchRed = Color3.fromRGB(255, 28, 48),
-	GlitchDark = Color3.fromRGB(65, 8, 14),
-}
-
-local existingGui = playerGui:FindFirstChild("ScriptNiPidot_GagerV2")
-if existingGui then
-	existingGui:Destroy()
-end
-
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "ScriptNiPidot_GagerV2"
-screenGui.ResetOnSpawn = false
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = playerGui
-
-local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 326, 0, 470)
-mainFrame.Position = UDim2.new(0.5, -163, 0.5, -235)
-mainFrame.BackgroundColor3 = UI.Theme.BgMain
-mainFrame.BorderSizePixel = 0
-mainFrame.Active = true
-mainFrame.Draggable = true
-mainFrame.Parent = screenGui
-
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 8)
-mainCorner.Parent = mainFrame
-
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = UI.Theme.BorderGreen
-mainStroke.Thickness = 1.6
-mainStroke.Parent = mainFrame
-
--- Header bar
-local headerBar = Instance.new("Frame")
-headerBar.Name = "HeaderBar"
-headerBar.Size = UDim2.new(1, 0, 0, 38)
-headerBar.BackgroundColor3 = UI.Theme.BgCard
-headerBar.BorderSizePixel = 0
-headerBar.Parent = mainFrame
-
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 8)
-headerCorner.Parent = headerBar
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Name = "TitleLabel"
-titleLabel.Size = UDim2.new(1, -76, 1, 0)
-titleLabel.Position = UDim2.new(0, 12, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Font = Enum.Font.Code
-titleLabel.TextSize = 14
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.TextColor3 = UI.Theme.NeonGreen
-titleLabel.Text = "SCRIPT NI PIDOT [DEL] // V2"
-titleLabel.Parent = headerBar
-
-local minBtn = Instance.new("TextButton")
-minBtn.Name = "MinBtn"
-minBtn.Size = UDim2.new(0, 28, 0, 24)
-minBtn.Position = UDim2.new(1, -66, 0.5, -12)
-minBtn.BackgroundColor3 = UI.Theme.BgInput
-minBtn.Font = Enum.Font.Code
-minBtn.TextSize = 13
-minBtn.TextColor3 = UI.Theme.NeonGreen
-minBtn.Text = "_"
-minBtn.Parent = headerBar
-
-local minCorner = Instance.new("UICorner")
-minCorner.CornerRadius = UDim.new(0, 5)
-minCorner.Parent = minBtn
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1, -50, 1, 0)
+titleLbl.Position = UDim2.fromOffset(12, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "SCRIPT NI PIDOT V2  [DEL]"
+titleLbl.TextColor3 = fgWhite
+titleLbl.Font = Enum.Font.Code
+titleLbl.TextSize = 14
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Name = "CloseBtn"
-closeBtn.Size = UDim2.new(0, 28, 0, 24)
-closeBtn.Position = UDim2.new(1, -34, 0.5, -12)
-closeBtn.BackgroundColor3 = UI.Theme.BgInput
-closeBtn.Font = Enum.Font.Code
-closeBtn.TextSize = 13
-closeBtn.TextColor3 = UI.Theme.GlitchRed
+closeBtn.Size = UDim2.fromOffset(26, 26)
+closeBtn.Position = UDim2.new(1, -34, 0, 6)
+closeBtn.BackgroundColor3 = Color3.fromRGB(38, 14, 18)
 closeBtn.Text = "X"
-closeBtn.Parent = headerBar
+closeBtn.TextColor3 = accentRed
+closeBtn.Font = Enum.Font.Code
+closeBtn.TextSize = 14
+closeBtn.Parent = topBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
+local closeStroke = Instance.new("UIStroke", closeBtn)
+closeStroke.Color = accentRed
+closeStroke.Thickness = 1
 
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 5)
-closeCorner.Parent = closeBtn
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -20, 0, 26)
+statusLbl.Position = UDim2.fromOffset(10, 44)
+statusLbl.BackgroundColor3 = bgCard
+statusLbl.Text = "Ready  |  Press [Delete] to hide/show"
+statusLbl.TextColor3 = fgMuted
+statusLbl.Font = Enum.Font.Code
+statusLbl.TextSize = 11
+statusLbl.TextWrapped = true
+statusLbl.Parent = main
+Instance.new("UICorner", statusLbl).CornerRadius = UDim.new(0, 5)
+local statusStroke = Instance.new("UIStroke", statusLbl)
+statusStroke.Color = borderSubtle
+statusStroke.Thickness = 1
 
--- Tab bar (5 tabs: Farm, TP, Char, Tools, Extras)
-local tabBar = Instance.new("Frame")
-tabBar.Name = "TabBar"
-tabBar.Size = UDim2.new(1, -16, 0, 32)
-tabBar.Position = UDim2.new(0, 8, 0, 44)
-tabBar.BackgroundTransparency = 1
-tabBar.Parent = mainFrame
+local tabNames = { "Farming", "Teleport", "Character", "Utilities", "Extras" }
+local tabHolder = Instance.new("Frame")
+tabHolder.Size = UDim2.new(1, -20, 0, 30)
+tabHolder.Position = UDim2.fromOffset(10, 76)
+tabHolder.BackgroundTransparency = 1
+tabHolder.Parent = main
 
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-tabLayout.Padding = UDim.new(0, 5)
-tabLayout.Parent = tabBar
-
-local tabNames = { "Farm", "TP", "Char", "Tools", "Extras" }
 local tabButtons = {}
 local tabPages = {}
 
-local contentHost = Instance.new("Frame")
-contentHost.Name = "ContentHost"
-contentHost.Size = UDim2.new(1, -16, 1, -86)
-contentHost.Position = UDim2.new(0, 8, 0, 80)
-contentHost.BackgroundTransparency = 1
-contentHost.Parent = mainFrame
-
-local isMinimized = false
-minBtn.MouseButton1Click:Connect(function()
-	isMinimized = not isMinimized
-	tabBar.Visible = not isMinimized
-	contentHost.Visible = not isMinimized
-	mainFrame.Size = isMinimized and UDim2.new(0, 326, 0, 42) or UDim2.new(0, 326, 0, 470)
-	minBtn.Text = isMinimized and "+" or "_"
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-	screenGui.Enabled = false
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.Delete then
-		screenGui.Enabled = not screenGui.Enabled
-	end
-end)
-
-function UI.SelectTab(tabName)
-	for name, page in pairs(tabPages) do
-		page.Visible = (name == tabName)
-	end
-	for name, btn in pairs(tabButtons) do
-		local active = (name == tabName)
-		btn.BackgroundColor3 = active and UI.Theme.BgActive or UI.Theme.BgCard
-		btn.TextColor3 = active and UI.Theme.NeonGreen or UI.Theme.TextMuted
-		local st = btn:FindFirstChildOfClass("UIStroke")
-		if st then
-			st.Color = active and UI.Theme.NeonGreen or UI.Theme.DimGreen
+local function selectTab(name)
+	for tName, page in pairs(tabPages) do
+		local active = (tName == name)
+		page.Visible = active
+		local btn = tabButtons[tName]
+		if btn then
+			btn.BackgroundColor3 = active and accentRed or bgCard
+			btn.TextColor3 = active and fgWhite or fgMuted
 		end
 	end
 end
 
-for _, name in ipairs(tabNames) do
+for idx, tName in ipairs(tabNames) do
 	local btn = Instance.new("TextButton")
-	btn.Name = "Tab_" .. name
-	btn.Size = UDim2.new(0, 57, 1, 0)
-	btn.BackgroundColor3 = UI.Theme.BgCard
+	btn.Size = UDim2.new(1 / #tabNames, -3, 1, 0)
+	btn.Position = UDim2.new((idx - 1) / #tabNames, idx == 1 and 0 or 2, 0, 0)
+	btn.BackgroundColor3 = bgCard
+	btn.Text = tName
+	btn.TextColor3 = fgMuted
 	btn.Font = Enum.Font.Code
-	btn.TextSize = 12
-	btn.TextColor3 = UI.Theme.TextMuted
-	btn.Text = name
-	btn.Parent = tabBar
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 5)
-	c.Parent = btn
-
-	local s = Instance.new("UIStroke")
-	s.Color = UI.Theme.DimGreen
-	s.Thickness = 1
-	s.Parent = btn
+	btn.TextSize = 11
+	btn.Parent = tabHolder
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+	local bs = Instance.new("UIStroke", btn)
+	bs.Color = borderSubtle
+	bs.Thickness = 1
+	tabButtons[tName] = btn
 
 	local page = Instance.new("ScrollingFrame")
-	page.Name = "Page_" .. name
-	page.Size = UDim2.new(1, 0, 1, 0)
+	page.Size = UDim2.new(1, -20, 1, -118)
+	page.Position = UDim2.fromOffset(10, 112)
 	page.BackgroundTransparency = 1
-	page.ScrollBarThickness = 4
-	page.ScrollBarImageColor3 = UI.Theme.NeonGreen
 	page.CanvasSize = UDim2.new(0, 0, 0, 0)
 	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.ScrollBarThickness = 4
+	page.ScrollBarImageColor3 = accentRed
 	page.Visible = false
-	page.Parent = contentHost
+	page.Parent = main
 
-	local layout = Instance.new("UIListLayout")
+	local layout = Instance.new("UIListLayout", page)
 	layout.Padding = UDim.new(0, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = page
 
-	local pad = Instance.new("UIPadding")
-	pad.PaddingBottom = UDim.new(0, 10)
-	pad.Parent = page
+	tabPages[tName] = page
 
 	btn.MouseButton1Click:Connect(function()
-		UI.SelectTab(name)
+		selectTab(tName)
 	end)
-
-	tabButtons[name] = btn
-	tabPages[name] = page
 end
 
-UI.SelectTab("Farm")
+local bv, bg
+local renderConn
+local stepConn
+local inputConn
+local chamsScanConn
 
--- UI Helper Builders
-function UI.MakeSectionLabel(parent, text, order)
-	local lbl = Instance.new("TextLabel")
-	lbl.LayoutOrder = order or 1
-	lbl.Size = UDim2.new(1, -6, 0, 20)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.Code
-	lbl.TextSize = 11
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = UI.Theme.DimGreen
-	lbl.Text = "// " .. string.upper(text)
-	lbl.Parent = parent
-	return lbl
-end
-
-function UI.MakeInfoLabel(parent, text, order)
-	local lbl = Instance.new("TextLabel")
-	lbl.LayoutOrder = order or 1
-	lbl.Size = UDim2.new(1, -6, 0, 24)
-	lbl.BackgroundColor3 = UI.Theme.BgCard
-	lbl.Font = Enum.Font.Code
-	lbl.TextSize = 12
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = UI.Theme.TextMain
-	lbl.Text = "  " .. text
-	lbl.Parent = parent
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 5)
-	c.Parent = lbl
-
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 4)
-	pad.Parent = lbl
-
-	return lbl
-end
-
-function UI.MakeButton(parent, text, order, callback)
-	local btn = Instance.new("TextButton")
-	btn.LayoutOrder = order or 1
-	btn.Size = UDim2.new(1, -6, 0, 30)
-	btn.BackgroundColor3 = UI.Theme.BgCard
-	btn.Font = Enum.Font.Code
-	btn.TextSize = 12
-	btn.TextColor3 = UI.Theme.TextMain
-	btn.Text = text
-	btn.Parent = parent
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 5)
-	c.Parent = btn
-
-	local s = Instance.new("UIStroke")
-	s.Color = UI.Theme.DimGreen
-	s.Thickness = 1
-	s.Parent = btn
-
-	btn.MouseButton1Click:Connect(function()
-		if callback then
-			callback(btn)
-		end
-	end)
-
-	return btn
-end
-
-function UI.SetToggleVisual(btn, state, labelPrefix)
-	btn.BackgroundColor3 = state and UI.Theme.BgActive or UI.Theme.BgCard
-	btn.TextColor3 = state and UI.Theme.NeonGreen or UI.Theme.TextMain
-	btn.Text = labelPrefix .. ": " .. (state and "ON" or "OFF")
-	local st = btn:FindFirstChildOfClass("UIStroke")
-	if st then
-		st.Color = state and UI.Theme.NeonGreen or UI.Theme.DimGreen
+local function isPassengerModel(model)
+	local n = string.lower(model.Name)
+	if n:find("passenger") or n:find("commuter") then
+		return true
 	end
-end
-
-function UI.MakeInputBox(parent, placeholder, defaultText, order, onChanged)
-	local box = Instance.new("TextBox")
-	box.LayoutOrder = order or 1
-	box.Size = UDim2.new(1, -6, 0, 28)
-	box.BackgroundColor3 = UI.Theme.BgInput
-	box.Font = Enum.Font.Code
-	box.TextSize = 12
-	box.PlaceholderText = placeholder
-	box.PlaceholderColor3 = UI.Theme.TextMuted
-	box.TextColor3 = UI.Theme.NeonGreen
-	box.Text = defaultText or ""
-	box.ClearTextOnFocus = false
-	box.Parent = parent
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 5)
-	c.Parent = box
-
-	local s = Instance.new("UIStroke")
-	s.Color = UI.Theme.DimGreen
-	s.Thickness = 1
-	s.Parent = box
-
-	box.FocusLost:Connect(function()
-		if onChanged then
-			onChanged(box.Text)
-		end
-	end)
-
-	return box
-end
-
--- Inline Accordion Dropdown (expands cleanly inside the list instead of floating sub-panels)
-function UI.MakeInlineDropdown(parent, titleText, getItemsFn, onSelect, order)
-	local wrapper = Instance.new("Frame")
-	wrapper.LayoutOrder = order or 1
-	wrapper.Size = UDim2.new(1, -6, 0, 30)
-	wrapper.BackgroundTransparency = 1
-	wrapper.ClipsDescendants = true
-	wrapper.Parent = parent
-
-	local vLayout = Instance.new("UIListLayout")
-	vLayout.Padding = UDim.new(0, 4)
-	vLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	vLayout.Parent = wrapper
-
-	local headerBtn = Instance.new("TextButton")
-	headerBtn.LayoutOrder = 1
-	headerBtn.Size = UDim2.new(1, 0, 0, 30)
-	headerBtn.BackgroundColor3 = UI.Theme.BgCard
-	headerBtn.Font = Enum.Font.Code
-	headerBtn.TextSize = 12
-	headerBtn.TextColor3 = UI.Theme.NeonGreen
-	headerBtn.Text = titleText .. " [v]"
-	headerBtn.Parent = wrapper
-
-	local hCorner = Instance.new("UICorner")
-	hCorner.CornerRadius = UDim.new(0, 5)
-	hCorner.Parent = headerBtn
-
-	local hStroke = Instance.new("UIStroke")
-	hStroke.Color = UI.Theme.DimGreen
-	hStroke.Thickness = 1
-	hStroke.Parent = headerBtn
-
-	local listHolder = Instance.new("Frame")
-	listHolder.LayoutOrder = 2
-	listHolder.Size = UDim2.new(1, 0, 0, 0)
-	listHolder.BackgroundColor3 = UI.Theme.BgInput
-	listHolder.Visible = false
-	listHolder.Parent = wrapper
-
-	local lCorner = Instance.new("UICorner")
-	lCorner.CornerRadius = UDim.new(0, 5)
-	lCorner.Parent = listHolder
-
-	local lStroke = Instance.new("UIStroke")
-	lStroke.Color = UI.Theme.NeonGreen
-	lStroke.Thickness = 1
-	lStroke.Parent = listHolder
-
-	local lLayout = Instance.new("UIListLayout")
-	lLayout.Padding = UDim.new(0, 3)
-	lLayout.Parent = listHolder
-
-	local lPad = Instance.new("UIPadding")
-	lPad.PaddingTop = UDim.new(0, 4)
-	lPad.PaddingBottom = UDim.new(0, 4)
-	lPad.PaddingLeft = UDim.new(0, 4)
-	lPad.PaddingRight = UDim.new(0, 4)
-	lPad.Parent = listHolder
-
-	local isOpen = false
-
-	local function rebuildOptions()
-		for _, child in ipairs(listHolder:GetChildren()) do
-			if child:IsA("TextButton") then
-				child:Destroy()
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("TextLabel") then
+			local txt = string.lower(d.Text or "")
+			if txt:find("passenger") or txt:find("commuter") then
+				return true
 			end
-		end
-
-		local items = getItemsFn and getItemsFn() or {}
-		local count = 0
-		for _, item in ipairs(items) do
-			count += 1
-			local label = type(item) == "table" and (item.label or item.name or tostring(item)) or tostring(item)
-			local optBtn = Instance.new("TextButton")
-			optBtn.Size = UDim2.new(1, 0, 0, 26)
-			optBtn.BackgroundColor3 = UI.Theme.BgCard
-			optBtn.Font = Enum.Font.Code
-			optBtn.TextSize = 11
-			optBtn.TextColor3 = UI.Theme.TextMain
-			optBtn.Text = label
-			optBtn.Parent = listHolder
-
-			local oc = Instance.new("UICorner")
-			oc.CornerRadius = UDim.new(0, 4)
-			oc.Parent = optBtn
-
-			optBtn.MouseButton1Click:Connect(function()
-				if onSelect then
-					onSelect(item, label)
-				end
-				isOpen = false
-				listHolder.Visible = false
-				listHolder.Size = UDim2.new(1, 0, 0, 0)
-				wrapper.Size = UDim2.new(1, -6, 0, 30)
-				headerBtn.Text = titleText .. " [v]"
-			end)
-		end
-
-		local totalListH = math.max(32, count * 29 + 10)
-		listHolder.Size = UDim2.new(1, 0, 0, totalListH)
-		wrapper.Size = UDim2.new(1, -6, 0, 34 + totalListH)
-	end
-
-	headerBtn.MouseButton1Click:Connect(function()
-		isOpen = not isOpen
-		if isOpen then
-			rebuildOptions()
-			listHolder.Visible = true
-			headerBtn.Text = titleText .. " [^]"
-		else
-			listHolder.Visible = false
-			listHolder.Size = UDim2.new(1, 0, 0, 0)
-			wrapper.Size = UDim2.new(1, -6, 0, 30)
-			headerBtn.Text = titleText .. " [v]"
-		end
-	end)
-
-	return {
-		Wrapper = wrapper,
-		HeaderButton = headerBtn,
-		SetHeaderText = function(newText)
-			titleText = newText
-			headerBtn.Text = titleText .. (isOpen and " [^]" or " [v]")
-		end,
-	}
-end
-
--- Occasional 1-second red glitch loop
-task.spawn(function()
-	while screenGui.Parent do
-		task.wait(math.random(12, 22))
-		if not screenGui.Parent or not screenGui.Enabled then
-			continue
-		end
-
-		local origPos = mainFrame.Position
-		mainStroke.Color = UI.Theme.GlitchRed
-		titleLabel.TextColor3 = UI.Theme.GlitchRed
-		headerBar.BackgroundColor3 = UI.Theme.GlitchDark
-
-		local t0 = os.clock()
-		while os.clock() - t0 < 1.0 and screenGui.Parent do
-			local jx = math.random(-2, 2)
-			local jy = math.random(-1, 1)
-			mainFrame.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + jx, origPos.Y.Scale, origPos.Y.Offset + jy)
-			task.wait(0.06)
-		end
-
-		mainFrame.Position = origPos
-		mainStroke.Color = UI.Theme.BorderGreen
-		titleLabel.TextColor3 = UI.Theme.NeonGreen
-		headerBar.BackgroundColor3 = UI.Theme.BgCard
-	end
-end)
-
--- ============================================================================
--- [PART 3: FARM_MODULE]
--- ============================================================================
-local Farm = {}
-local farmPage = tabPages["Farm"]
-
-local passengerLbl = UI.MakeInfoLabel(farmPage, "Passengers: 0 | Stop: 1", 1)
-
-local autoFarmBtn
-autoFarmBtn = UI.MakeButton(farmPage, "Auto Farm: OFF", 2, function()
-	Core.State.AutoFarm = not Core.State.AutoFarm
-	if Core.State.AutoFarm then
-		Core.State.FarmStopIndex = 1
-		Core.State.LastPassengerCount = Core.CountPassengers(Core.GetMyJeep())
-	end
-	UI.SetToggleVisual(autoFarmBtn, Core.State.AutoFarm, "Auto Farm")
-end)
-
-local modeBtn
-modeBtn = UI.MakeButton(farmPage, "Mode: Full Route", 3, function()
-	if Core.State.FarmMode == "Full Route" then
-		Core.State.FarmMode = "Drop-Offs Only"
-	else
-		Core.State.FarmMode = "Full Route"
-	end
-	modeBtn.Text = "Mode: " .. Core.State.FarmMode
-end)
-
-local autoOffEmptyBtn
-autoOffEmptyBtn = UI.MakeButton(farmPage, "Auto-Off Empty: ON", 4, function()
-	Core.State.AutoOffEmpty = not Core.State.AutoOffEmpty
-	UI.SetToggleVisual(autoOffEmptyBtn, Core.State.AutoOffEmpty, "Auto-Off Empty")
-end)
-UI.SetToggleVisual(autoOffEmptyBtn, Core.State.AutoOffEmpty, "Auto-Off Empty")
-
-local delayBtn
-delayBtn = UI.MakeButton(farmPage, "Delay: " .. string.format("%.1fs", Core.DelayPresets[Core.State.DelayIndex]), 5, function()
-	Core.State.DelayIndex = (Core.State.DelayIndex % #Core.DelayPresets) + 1
-	delayBtn.Text = "Delay: " .. string.format("%.1fs", Core.DelayPresets[Core.State.DelayIndex])
-end)
-
-local routeDropdown
-routeDropdown = UI.MakeInlineDropdown(
-	farmPage,
-	"Route: " .. Core.Routes[Core.State.RouteIndex],
-	function()
-		return Core.Routes
-	end,
-	function(item, label)
-		for i, r in ipairs(Core.Routes) do
-			if r == label then
-				Core.State.RouteIndex = i
-				break
-			end
-		end
-		-- Reset stop index to 1 when switching routes
-		Core.State.FarmStopIndex = 1
-		routeDropdown.SetHeaderText("Route: " .. label)
-	end,
-	6
-)
-
-local autoTakeBtn
-autoTakeBtn = UI.MakeButton(farmPage, "Auto Take: OFF", 7, function()
-	Core.State.AutoTake = not Core.State.AutoTake
-	UI.SetToggleVisual(autoTakeBtn, Core.State.AutoTake, "Auto Take")
-end)
-
--- Inline Sukli Dropdown (no cramped floating side panel)
-local sukliResultLbl
-local sukliWrapper = Instance.new("Frame")
-sukliWrapper.LayoutOrder = 8
-sukliWrapper.Size = UDim2.new(1, -6, 0, 30)
-sukliWrapper.BackgroundTransparency = 1
-sukliWrapper.ClipsDescendants = true
-sukliWrapper.Parent = farmPage
-
-local sukliVLayout = Instance.new("UIListLayout")
-sukliVLayout.Padding = UDim.new(0, 4)
-sukliVLayout.SortOrder = Enum.SortOrder.LayoutOrder
-sukliVLayout.Parent = sukliWrapper
-
-local sukliToggleBtn = Instance.new("TextButton")
-sukliToggleBtn.LayoutOrder = 1
-sukliToggleBtn.Size = UDim2.new(1, 0, 0, 30)
-sukliToggleBtn.BackgroundColor3 = UI.Theme.BgCard
-sukliToggleBtn.Font = Enum.Font.Code
-sukliToggleBtn.TextSize = 12
-sukliToggleBtn.TextColor3 = UI.Theme.NeonGreen
-sukliToggleBtn.Text = "Sukli [v]"
-sukliToggleBtn.Parent = sukliWrapper
-
-local stCorner = Instance.new("UICorner")
-stCorner.CornerRadius = UDim.new(0, 5)
-stCorner.Parent = sukliToggleBtn
-
-local stStroke = Instance.new("UIStroke")
-stStroke.Color = UI.Theme.DimGreen
-stStroke.Thickness = 1
-stStroke.Parent = sukliToggleBtn
-
-local sukliBody = Instance.new("Frame")
-sukliBody.LayoutOrder = 2
-sukliBody.Size = UDim2.new(1, 0, 0, 156)
-sukliBody.BackgroundColor3 = UI.Theme.BgInput
-sukliBody.Visible = false
-sukliBody.Parent = sukliWrapper
-
-local sbCorner = Instance.new("UICorner")
-sbCorner.CornerRadius = UDim.new(0, 5)
-sbCorner.Parent = sukliBody
-
-local sbStroke = Instance.new("UIStroke")
-sbStroke.Color = UI.Theme.NeonGreen
-sbStroke.Thickness = 1
-sbStroke.Parent = sukliBody
-
-local sbLayout = Instance.new("UIListLayout")
-sbLayout.Padding = UDim.new(0, 4)
-sbLayout.Parent = sukliBody
-
-local sbPad = Instance.new("UIPadding")
-sbPad.PaddingTop = UDim.new(0, 5)
-sbPad.PaddingBottom = UDim.new(0, 5)
-sbPad.PaddingLeft = UDim.new(0, 5)
-sbPad.PaddingRight = UDim.new(0, 5)
-sbPad.Parent = sukliBody
-
-local function recalcSukli()
-	local activeRoute = Core.Routes[Core.State.RouteIndex]
-	local defaultFare = Core.FareTable[activeRoute] or Core.State.SukliFare
-	local fare = tonumber(Core.State.SukliFare) or defaultFare
-	local ilan = math.max(1, tonumber(Core.State.SukliIlan) or 1)
-	local disc = math.max(0, tonumber(Core.State.SukliDisc) or 0)
-	local bayad = tonumber(Core.State.SukliBayad) or 0
-
-	local totalDue = math.max(0, (fare * ilan) - disc)
-	local sukli = bayad - totalDue
-	if sukliResultLbl then
-		sukliResultLbl.Text = string.format("Due: %d | Sukli: %d", totalDue, sukli)
-	end
-end
-
-UI.MakeInputBox(sukliBody, "Bayad (e.g. 100)", tostring(Core.State.SukliBayad), 1, function(txt)
-	Core.State.SukliBayad = tonumber(txt) or 0
-	recalcSukli()
-end).Size = UDim2.new(1, 0, 0, 26)
-
-UI.MakeInputBox(sukliBody, "Ilan / Passengers (e.g. 1)", tostring(Core.State.SukliIlan), 2, function(txt)
-	Core.State.SukliIlan = tonumber(txt) or 1
-	recalcSukli()
-end).Size = UDim2.new(1, 0, 0, 26)
-
-UI.MakeInputBox(sukliBody, "Discount (e.g. 0)", tostring(Core.State.SukliDisc), 3, function(txt)
-	Core.State.SukliDisc = tonumber(txt) or 0
-	recalcSukli()
-end).Size = UDim2.new(1, 0, 0, 26)
-
-UI.MakeInputBox(sukliBody, "Fare per passenger", tostring(Core.State.SukliFare), 4, function(txt)
-	Core.State.SukliFare = tonumber(txt) or 20
-	recalcSukli()
-end).Size = UDim2.new(1, 0, 0, 26)
-
-sukliResultLbl = Instance.new("TextLabel")
-sukliResultLbl.LayoutOrder = 5
-sukliResultLbl.Size = UDim2.new(1, 0, 0, 24)
-sukliResultLbl.BackgroundColor3 = UI.Theme.BgCard
-sukliResultLbl.Font = Enum.Font.Code
-sukliResultLbl.TextSize = 12
-sukliResultLbl.TextColor3 = UI.Theme.NeonGreen
-sukliResultLbl.Text = "Due: 25 | Sukli: 75"
-sukliResultLbl.Parent = sukliBody
-recalcSukli()
-
-local sukliOpen = false
-sukliToggleBtn.MouseButton1Click:Connect(function()
-	sukliOpen = not sukliOpen
-	sukliBody.Visible = sukliOpen
-	sukliToggleBtn.Text = sukliOpen and "Sukli [^]" or "Sukli [v]"
-	sukliWrapper.Size = UDim2.new(1, -6, 0, sukliOpen and 192 or 30)
-end)
-
--- NPC conversion & food/water helpers
-function Farm.FindNearestNPCByTerms(terms)
-	local root = Core.GetRootPart()
-	local bestCF, bestContainer, bestDist = nil, nil, math.huge
-
-	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if desc:IsA("Model") or desc:IsA("BasePart") or desc:IsA("ProximityPrompt") then
-			local low = string.lower(desc.Name)
-			if desc:IsA("ProximityPrompt") then
-				low = low .. " " .. string.lower((desc.ActionText or "") .. " " .. (desc.ObjectText or ""))
-			end
-
-			local hit = false
-			for _, t in ipairs(terms) do
-				if string.find(low, string.lower(t), 1, true) then
-					hit = true
-					break
-				end
-			end
-
-			if hit then
-				local targetObj = desc:IsA("ProximityPrompt") and (desc:FindFirstAncestorOfClass("Model") or desc.Parent) or desc
-				local cf = nil
-				if targetObj and targetObj:IsA("BasePart") then
-					cf = targetObj.CFrame
-				elseif targetObj and targetObj:IsA("Model") then
-					local ok, piv = pcall(function()
-						return targetObj:GetPivot()
-					end)
-					if ok then
-						cf = piv
-					end
-				end
-
-				if cf then
-					local dist = root and (cf.Position - root.Position).Magnitude or 0
-					if dist < bestDist then
-						bestDist = dist
-						bestCF = cf
-						bestContainer = targetObj
-					end
-				end
-			end
-		end
-	end
-
-	return bestCF, bestContainer
-end
-
-function Farm.InteractAndChooseNPC(npcTerms, choiceTerms)
-	local cf, container = Farm.FindNearestNPCByTerms(npcTerms)
-	if cf then
-		Core.TPToCFrame(cf * CFrame.new(0, 0, 4))
-		task.wait(0.25)
-	end
-	Core.FireProximityOrClick(container or Workspace, nil)
-	task.wait(0.3)
-	if choiceTerms then
-		Core.ClickMatchingGuiButtons(choiceTerms, nil)
-	end
-end
-
-UI.MakeSectionLabel(farmPage, "NPC Convert & Needs", 9)
-
-UI.MakeButton(farmPage, "Pabarya", 10, function()
-	Farm.InteractAndChooseNPC({ "pabarya", "barya", "convert", "palit", "npc" }, { "pabarya", "barya" })
-end)
-
-UI.MakeButton(farmPage, "Pabuo", 11, function()
-	Farm.InteractAndChooseNPC({ "pabuo", "buo", "convert", "palit", "npc" }, { "pabuo", "buo" })
-end)
-
-UI.MakeButton(farmPage, "Food", 12, function()
-	Farm.InteractAndChooseNPC({ "food", "pagkain", "kain", "tindahan", "carinderia", "vendor" }, { "food", "pagkain", "buy", "bili", "confirm" })
-end)
-
-UI.MakeButton(farmPage, "Water", 13, function()
-	Farm.InteractAndChooseNPC({ "water", "tubig", "drink", "inum", "water station", "vendor" }, { "water", "tubig", "buy", "bili", "confirm" })
-end)
-
--- Route stop collection
-function Farm.GetRouteStops(routeName, mode)
-	local parts = string.split(string.lower(routeName), " to ")
-	local origin = parts[1] or ""
-	local dest = parts[2] or ""
-
-	local stops = {}
-	local seenPositions = {}
-
-	local function addCandidate(inst)
-		local nameLow = string.lower(inst.Name)
-		local isStop = string.find(nameLow, "stop", 1, true)
-			or string.find(nameLow, "drop", 1, true)
-			or string.find(nameLow, "baba", 1, true)
-			or string.find(nameLow, "para", 1, true)
-			or string.find(nameLow, "sakay", 1, true)
-			or string.find(nameLow, "terminal", 1, true)
-
-		if not isStop then
-			return
-		end
-
-		local matchesRoute = (origin ~= "" and string.find(nameLow, origin, 1, true))
-			or (dest ~= "" and string.find(nameLow, dest, 1, true))
-
-		if not matchesRoute then
-			return
-		end
-
-		if mode == "Drop-Offs Only" then
-			local isDrop = string.find(nameLow, "drop", 1, true)
-				or string.find(nameLow, "baba", 1, true)
-				or string.find(nameLow, "para", 1, true)
-			if not isDrop then
-				return
-			end
-		end
-
-		local cf = nil
-		if inst:IsA("BasePart") then
-			cf = inst.CFrame
-		elseif inst:IsA("Model") then
-			local ok, piv = pcall(function()
-				return inst:GetPivot()
-			end)
-			if ok then
-				cf = piv
-			end
-		end
-
-		if cf then
-			for _, existing in ipairs(seenPositions) do
-				if (existing - cf.Position).Magnitude < 6 then
-					return
-				end
-			end
-			table.insert(seenPositions, cf.Position)
-			table.insert(stops, cf)
-		end
-	end
-
-	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if desc:IsA("BasePart") or desc:IsA("Model") then
-			addCandidate(desc)
-		end
-	end
-
-	-- Fallback to destination / terminal match if specific stop parts are named generically
-	if #stops == 0 and dest ~= "" then
-		local fallbackCF = Core.FindMatchingPartOrModel({ dest })
-		if fallbackCF then
-			table.insert(stops, fallbackCF)
-		end
-	end
-
-	return stops
-end
-
-function Farm.HasRateLimitNotice()
-	for _, gui in ipairs(playerGui:GetDescendants()) do
-		if gui:IsA("TextLabel") and gui.Visible then
-			local low = string.lower(gui.Text or "")
-			if string.find(low, "clicking too fast", 1, true) or string.find(low, "too fast", 1, true) then
+		elseif d:IsA("ProximityPrompt") then
+			local ptxt = string.lower((d.ObjectText or "") .. " " .. (d.ActionText or ""))
+			if ptxt:find("passenger") or ptxt:find("commuter") then
 				return true
 			end
 		end
@@ -1230,585 +274,796 @@ function Farm.HasRateLimitNotice()
 	return false
 end
 
-function Farm.RunAutoTakeStep()
-	if not Core.State.AutoTake then
-		return
-	end
-	if os.clock() < Core.State.TakeRateLimitedUntil then
-		return
-	end
-	if Farm.HasRateLimitNotice() then
-		Core.State.TakeRateLimitedUntil = os.clock() + 3.0
-		return
-	end
-
-	local jeep = Core.GetMyJeep()
-	Core.ClickMatchingGuiButtons({ "bayad", "take", "accept", "collect", "claim", "kunin" }, { "sukli", "change", "suklian" })
-	if jeep then
-		Core.FireProximityOrClick(jeep, { "bayad", "take", "accept", "collect", "claim", "kunin" })
+local function clearNpcChams()
+	for model, hl in pairs(chamsMap) do
+		if hl then hl:Destroy() end
+		chamsMap[model] = nil
 	end
 end
 
--- Main Auto Farm loop
-task.spawn(function()
-	while true do
-		local delaySec = Core.DelayPresets[Core.State.DelayIndex] or 2.8
-		local jeep = Core.GetMyJeep()
-		local pax = Core.CountPassengers(jeep)
+local function attachNpcChams(model)
+	if chamsMap[model] or not model or not model.Parent then return end
+	if Players:GetPlayerFromCharacter(model) ~= nil then return end
+	if isPassengerModel(model) then return end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head") or model:FindFirstChildWhichIsA("BasePart")
+	if not hum or not root then return end
 
-		if Core.State.AutoFarm then
-			if Core.State.AutoOffEmpty and pax == 0 and Core.State.LastPassengerCount > 0 then
-				Core.State.AutoFarm = false
-				UI.SetToggleVisual(autoFarmBtn, false, "Auto Farm")
-			else
-				local routeName = Core.Routes[Core.State.RouteIndex]
-				local stops = Farm.GetRouteStops(routeName, Core.State.FarmMode)
-				if #stops > 0 then
-					if Core.State.FarmStopIndex > #stops then
-						Core.State.FarmStopIndex = 1
-					end
-					local targetCF = stops[Core.State.FarmStopIndex]
-					Core.TPToCFrame(targetCF)
+	local hl = Instance.new("Highlight")
+	hl.Name = "PidotNpcChams"
+	hl.Adornee = model
+	hl.FillColor = accentRed
+	hl.FillTransparency = 0.55
+	hl.OutlineColor = fgWhite
+	hl.OutlineTransparency = 0
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.Parent = sg
 
-					-- Pause briefly if passengers are seated and one exits
-					local beforePax = Core.CountPassengers(Core.GetMyJeep())
-					local waitUntil = os.clock() + math.max(1.2, delaySec)
-					while os.clock() < waitUntil and Core.State.AutoFarm do
-						local nowPax = Core.CountPassengers(Core.GetMyJeep())
-						if beforePax > 0 and nowPax < beforePax then
-							task.wait(0.8)
-							break
-						end
-						task.wait(0.25)
-					end
+	chamsMap[model] = hl
+end
 
-					Core.State.FarmStopIndex = (Core.State.FarmStopIndex % #stops) + 1
-				end
-			end
+local function scanNpcChams()
+	if not npcChamsEnabled then return end
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Humanoid") and obj.Parent and obj.Parent:IsA("Model") then
+			attachNpcChams(obj.Parent)
 		end
-
-		Core.State.LastPassengerCount = pax
-		passengerLbl.Text = string.format("  Passengers: %d | Stop: %d", pax, Core.State.FarmStopIndex)
-		task.wait(math.max(0.4, delaySec))
-	end
-end)
-
-task.spawn(function()
-	while true do
-		Farm.RunAutoTakeStep()
-		task.wait(0.4)
-	end
-end)
-
--- ============================================================================
--- [PART 4: TELEPORT_MODULE]
--- ============================================================================
-local TP = {}
-local tpPage = tabPages["TP"]
-local tpStatusLbl
-
-local function setTPStatus(msg)
-	Core.State.LastTPStatus = msg
-	if tpStatusLbl then
-		tpStatusLbl.Text = "  Status: " .. msg
 	end
 end
 
-UI.MakeSectionLabel(tpPage, "Terminals", 1)
-for idx, term in ipairs(Core.Terminals) do
-	UI.MakeButton(tpPage, term.label, 1 + idx, function()
-		local cf = Core.FindMatchingPartOrModel(term.keywords)
-		if cf and Core.TPToCFrame(cf) then
-			setTPStatus("TP -> " .. term.label)
-		else
-			setTPStatus("Not found: " .. term.label)
-		end
-	end)
-end
-
-UI.MakeSectionLabel(tpPage, "Drop Offs", 10)
-for idx, drop in ipairs(Core.DropOffs) do
-	UI.MakeButton(tpPage, drop.label, 10 + idx, function()
-		local cf = Core.FindMatchingPartOrModel(drop.keywords)
-		if cf and Core.TPToCFrame(cf) then
-			setTPStatus("TP -> " .. drop.label)
-		else
-			setTPStatus("Not found: " .. drop.label)
-		end
-	end)
-end
-
-UI.MakeSectionLabel(tpPage, "Areas & Jeep", 20)
-for idx, area in ipairs(Core.Areas) do
-	UI.MakeButton(tpPage, area.label, 20 + idx, function()
-		local cf = Core.FindMatchingPartOrModel(area.keywords)
-		if cf and Core.TPToCFrame(cf) then
-			setTPStatus("TP -> " .. area.label)
-		else
-			setTPStatus("Not found: " .. area.label)
-		end
-	end)
-end
-
-UI.MakeButton(tpPage, "TP to Jeep", 26, function()
-	local jeep = Core.GetMyJeep()
-	local prim = Core.GetJeepPrimaryPart(jeep)
+local function setNoclipParts(state)
 	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if jeep and prim and char then
-		char:PivotTo(prim.CFrame * CFrame.new(0, 3, -5))
-		local seat = jeep:FindFirstChildWhichIsA("VehicleSeat", true) or jeep:FindFirstChildWhichIsA("Seat", true)
-		if seat and hum and not seat.Occupant then
-			pcall(function()
-				seat:Sit(hum)
-			end)
-		end
-		setTPStatus("TP -> Jeep")
-	else
-		setTPStatus("Jeep not found")
-	end
-end)
-
-UI.MakeButton(tpPage, "TP the Jeep", 27, function()
-	local jeep = Core.GetMyJeep()
-	local root = Core.GetRootPart()
-	if jeep and root then
-		for _, part in ipairs(jeep:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.AssemblyLinearVelocity = Vector3.zero
-				part.AssemblyAngularVelocity = Vector3.zero
-			end
-		end
-		jeep:PivotTo(root.CFrame * CFrame.new(0, 2, -9))
-		setTPStatus("Brought Jeep to you")
-	else
-		setTPStatus("Jeep not found")
-	end
-end)
-
-UI.MakeSectionLabel(tpPage, "TP to Player", 30)
-
-local playerDropdown
-playerDropdown = UI.MakeInlineDropdown(
-	tpPage,
-	"Target: None",
-	function()
-		local list = {}
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= lp then
-				table.insert(list, plr.Name)
-			end
-		end
-		return list
-	end,
-	function(_, label)
-		Core.State.SelectedPlayerName = label
-		playerDropdown.SetHeaderText("Target: " .. label)
-	end,
-	31
-)
-
-UI.MakeButton(tpPage, "TP to Player", 32, function()
-	local targetName = Core.State.SelectedPlayerName
-	if not targetName then
-		setTPStatus("Pick a player first")
-		return
-	end
-	local targetPlr = Players:FindFirstChild(targetName)
-	local tChar = targetPlr and targetPlr.Character
-	local tRoot = tChar and (tChar:FindFirstChild("HumanoidRootPart") or tChar:FindFirstChild("Torso") or tChar:FindFirstChild("UpperTorso"))
-	local myChar = lp.Character
-	if tRoot and myChar then
-		myChar:PivotTo(tRoot.CFrame * CFrame.new(0, 0, -4))
-		setTPStatus("TP -> " .. targetName)
-	else
-		setTPStatus("Player unavailable")
-	end
-end)
-
-tpStatusLbl = UI.MakeInfoLabel(tpPage, "Status: " .. Core.State.LastTPStatus, 33)
-
--- ============================================================================
--- [PART 5: CHARACTER_MODULE]
--- ============================================================================
-local Char = {}
-local charPage = tabPages["Char"]
-
-local function getActiveSpeed()
-	if Core.State.CustomSpeed and Core.State.CustomSpeed > 0 then
-		return Core.State.CustomSpeed
-	end
-	return Core.SpeedPresets[Core.State.SpeedPresetIndex] or 28
-end
-
-local function getActiveJump()
-	if Core.State.CustomJump and Core.State.CustomJump > 0 then
-		return Core.State.CustomJump
-	end
-	return Core.JumpPresets[Core.State.JumpPresetIndex] or 75
-end
-
-local speedToggleBtn
-speedToggleBtn = UI.MakeButton(charPage, "Speed: OFF", 1, function()
-	Core.State.SpeedOn = not Core.State.SpeedOn
-	UI.SetToggleVisual(speedToggleBtn, Core.State.SpeedOn, "Speed (" .. tostring(getActiveSpeed()) .. ")")
-end)
-
-local speedPresetBtn
-speedPresetBtn = UI.MakeButton(charPage, "Speed Preset: " .. tostring(Core.SpeedPresets[Core.State.SpeedPresetIndex]), 2, function()
-	Core.State.SpeedPresetIndex = (Core.State.SpeedPresetIndex % #Core.SpeedPresets) + 1
-	Core.State.CustomSpeed = nil
-	speedPresetBtn.Text = "Speed Preset: " .. tostring(Core.SpeedPresets[Core.State.SpeedPresetIndex])
-	if Core.State.SpeedOn then
-		UI.SetToggleVisual(speedToggleBtn, true, "Speed (" .. tostring(getActiveSpeed()) .. ")")
-	end
-end)
-
-UI.MakeInputBox(charPage, "Custom WalkSpeed (e.g. 50)", "", 3, function(txt)
-	local n = tonumber(txt)
-	if n and n > 0 then
-		Core.State.CustomSpeed = n
-		if Core.State.SpeedOn then
-			UI.SetToggleVisual(speedToggleBtn, true, "Speed (" .. tostring(n) .. ")")
-		end
-	end
-end)
-
-local jumpToggleBtn
-jumpToggleBtn = UI.MakeButton(charPage, "Jump: OFF", 4, function()
-	Core.State.JumpOn = not Core.State.JumpOn
-	UI.SetToggleVisual(jumpToggleBtn, Core.State.JumpOn, "Jump (" .. tostring(getActiveJump()) .. ")")
-end)
-
-local jumpPresetBtn
-jumpPresetBtn = UI.MakeButton(charPage, "Jump Preset: " .. tostring(Core.JumpPresets[Core.State.JumpPresetIndex]), 5, function()
-	Core.State.JumpPresetIndex = (Core.State.JumpPresetIndex % #Core.JumpPresets) + 1
-	Core.State.CustomJump = nil
-	jumpPresetBtn.Text = "Jump Preset: " .. tostring(Core.JumpPresets[Core.State.JumpPresetIndex])
-	if Core.State.JumpOn then
-		UI.SetToggleVisual(jumpToggleBtn, true, "Jump (" .. tostring(getActiveJump()) .. ")")
-	end
-end)
-
-UI.MakeInputBox(charPage, "Custom JumpPower (e.g. 120)", "", 6, function(txt)
-	local n = tonumber(txt)
-	if n and n > 0 then
-		Core.State.CustomJump = n
-		if Core.State.JumpOn then
-			UI.SetToggleVisual(jumpToggleBtn, true, "Jump (" .. tostring(n) .. ")")
-		end
-	end
-end)
-
-local flyBtn
-flyBtn = UI.MakeButton(charPage, "Fly: OFF", 7, function()
-	Core.State.FlyOn = not Core.State.FlyOn
-	UI.SetToggleVisual(flyBtn, Core.State.FlyOn, "Fly")
-end)
-
-local jeepFlyBtn
-jeepFlyBtn = UI.MakeButton(charPage, "Jeep Fly: OFF", 8, function()
-	Core.State.JeepFlyOn = not Core.State.JeepFlyOn
-	UI.SetToggleVisual(jeepFlyBtn, Core.State.JeepFlyOn, "Jeep Fly")
-end)
-
-local noclipBtn
-noclipBtn = UI.MakeButton(charPage, "NoClip: OFF", 9, function()
-	Core.State.NoClipOn = not Core.State.NoClipOn
-	if not Core.State.NoClipOn then
-		for part, origCollide in pairs(savedCanCollide) do
-			if part and part.Parent then
-				part.CanCollide = origCollide
-			end
-		end
-		table.clear(savedCanCollide)
-	end
-	UI.SetToggleVisual(noclipBtn, Core.State.NoClipOn, "NoClip")
-end)
-
--- Camera-POV flight velocity calculation (universal/JJSploit style)
-function Char.ComputeCameraPOVVelocity(speed)
-	local hum = Core.GetHumanoid()
-	local cam = Core.GetCamera()
-	if not hum or not cam then
-		return Vector3.zero
-	end
-
-	local moveDir = hum.MoveDirection
-	local look = cam.CFrame.LookVector
-	local right = cam.CFrame.RightVector
-
-	-- Project MoveDirection onto camera's horizontal Right and forward Look vectors
-	local forwardAmount = moveDir:Dot(Vector3.new(look.X, 0, look.Z).Unit == Vector3.new(look.X, 0, look.Z).Unit and Vector3.new(look.X, 0, look.Z) or Vector3.zero)
-	local flatLook = Vector3.new(look.X, 0, look.Z)
-	if flatLook.Magnitude > 0.001 then
-		flatLook = flatLook.Unit
-	end
-	local flatRight = Vector3.new(right.X, 0, right.Z)
-	if flatRight.Magnitude > 0.001 then
-		flatRight = flatRight.Unit
-	end
-
-	local fDot = moveDir:Dot(flatLook)
-	local rDot = moveDir:Dot(flatRight)
-
-	local vel = (cam.CFrame.LookVector * fDot + flatRight * rDot) * speed
-
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-		vel += Vector3.new(0, speed * 0.75, 0)
-	elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-		vel -= Vector3.new(0, speed * 0.75, 0)
-	end
-
-	return vel
-end
-
-function Char.StepCharacterPhysics()
-	local char = lp.Character
-	local hum = Core.GetHumanoid()
-	local root = Core.GetRootPart()
-
-	if hum then
-		if Core.State.SpeedOn then
-			hum.WalkSpeed = getActiveSpeed()
-		end
-		if Core.State.JumpOn then
-			hum.UseJumpPower = true
-			hum.JumpPower = getActiveJump()
-		end
-	end
-
-	if Core.State.NoClipOn and char then
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				if savedCanCollide[part] == nil then
-					savedCanCollide[part] = part.CanCollide
-				end
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if state then
 				part.CanCollide = false
+			elseif part.Name ~= "HumanoidRootPart" then
+				part.CanCollide = true
 			end
 		end
 	end
+end
 
-	if Core.State.FlyOn and root and hum then
-		hum.PlatformStand = true
-		root.AssemblyLinearVelocity = Char.ComputeCameraPOVVelocity(Core.State.FlySpeed)
-	elseif hum and hum.PlatformStand and not Core.State.FlyOn then
+local function stopFlight()
+	flyEnabled = false
+	if bv then bv:Destroy() bv = nil end
+	if bg then bg:Destroy() bg = nil end
+	local _, _, hum = getCharParts()
+	if hum then
 		hum.PlatformStand = false
 	end
+end
 
-	if Core.State.JeepFlyOn then
-		local jeep = Core.GetMyJeep()
-		local prim = Core.GetJeepPrimaryPart(jeep)
-		if jeep and prim then
-			local v = Char.ComputeCameraPOVVelocity(Core.State.JeepFlySpeed)
-			for _, part in ipairs(jeep:GetDescendants()) do
-				if part:IsA("BasePart") then
-					part.AssemblyLinearVelocity = v
-					part.AssemblyAngularVelocity = Vector3.zero
-				end
+local function startFlight()
+	stopFlight()
+	local _, hrp, hum = getCharParts()
+	if not hrp or not hum then
+		statusLbl.Text = "Character not ready for fly"
+		return
+	end
+	flyEnabled = true
+	hum.PlatformStand = true
+
+	bv = Instance.new("BodyVelocity")
+	bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+	bv.Velocity = Vector3.zero
+	bv.Parent = hrp
+
+	bg = Instance.new("BodyGyro")
+	bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+	bg.P = 9000
+	bg.D = 500
+	bg.CFrame = hrp.CFrame
+	bg.Parent = hrp
+end
+
+local function teleportToPos(targetVec, labelText)
+	local char, hrp, hum = getCharParts()
+	if not char or not hrp or not hum then
+		statusLbl.Text = "Character not spawned"
+		return
+	end
+	if hum.SeatPart then
+		hum.Sit = false
+		task.wait(0.05)
+	end
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	char:PivotTo(CFrame.new(targetVec))
+	statusLbl.Text = "TP -> " .. tostring(labelText or "Coord")
+end
+
+local function spawnYellowTracer(originPos, targetPos)
+	local dist = (targetPos - originPos).Magnitude
+	if dist < 0.2 then return end
+	local tracer = Instance.new("Part")
+	tracer.Name = "PidotYellowTracer"
+	tracer.Anchored = true
+	tracer.CanCollide = false
+	tracer.Material = Enum.Material.Neon
+	tracer.Color = bulletYellow
+	tracer.Size = Vector3.new(0.12, 0.12, math.min(dist, 250))
+	tracer.CFrame = CFrame.lookAt(originPos, targetPos) * CFrame.new(0, 0, -tracer.Size.Z * 0.5)
+	tracer.Parent = workspace
+	Debris:AddItem(tracer, 0.08)
+end
+
+local function buildWeaponTool(weaponName, config)
+	local existing = lp.Backpack:FindFirstChild(weaponName)
+	if existing then existing:Destroy() end
+	local char = lp.Character
+	local equipped = char and char:FindFirstChild(weaponName)
+	if equipped then equipped:Destroy() end
+
+	local tool = Instance.new("Tool")
+	tool.Name = weaponName
+	tool.RequiresHandle = true
+	tool.CanBeDropped = false
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = config.handleSize
+	handle.Material = Enum.Material.Metal
+	handle.Color = Color3.fromRGB(22, 22, 26)
+	handle.Parent = tool
+
+	local barrel = Instance.new("Part")
+	barrel.Name = "Barrel"
+	barrel.Size = config.barrelSize
+	barrel.Material = Enum.Material.Metal
+	barrel.Color = Color3.fromRGB(42, 42, 48)
+	barrel.Parent = tool
+
+	local bWeld = Instance.new("WeldConstraint")
+	bWeld.Part0 = handle
+	bWeld.Part1 = barrel
+	bWeld.Parent = barrel
+	barrel.CFrame = handle.CFrame * config.barrelOffset
+
+	local trim = Instance.new("Part")
+	trim.Name = "AccentTrim"
+	trim.Size = config.trimSize
+	trim.Material = Enum.Material.Neon
+	trim.Color = accentRed
+	trim.Parent = tool
+
+	local tWeld = Instance.new("WeldConstraint")
+	tWeld.Part0 = handle
+	tWeld.Part1 = trim
+	tWeld.Parent = trim
+	trim.CFrame = handle.CFrame * config.trimOffset
+
+	local decalId = WeaponDecalRefs[weaponName]
+	if decalId and decalId ~= "" then
+		local formattedId = decalId:match("^rbxassetid://") and decalId or ("rbxassetid://" .. decalId)
+		local dec = Instance.new("Decal")
+		dec.Texture = formattedId
+		dec.Face = Enum.NormalId.Right
+		dec.Parent = handle
+	end
+
+	local ammo = config.magSize
+	local cooldown = false
+
+	tool.Activated:Connect(function()
+		if cooldown or ammo <= 0 then
+			if ammo <= 0 then
+				statusLbl.Text = weaponName .. " empty (reload or re-equip)"
 			end
+			return
+		end
+		cooldown = true
+		ammo = ammo - 1
+
+		local muzzlePos = barrel.Position + (barrel.CFrame.LookVector * (barrel.Size.Z * 0.5 + 0.2))
+		local aimPos = (mouse and mouse.Hit and mouse.Hit.Position) or (muzzlePos + barrel.CFrame.LookVector * 120)
+		local dir = (aimPos - muzzlePos)
+		if dir.Magnitude < 0.01 then
+			dir = barrel.CFrame.LookVector * 120
+		else
+			dir = dir.Unit * math.min(dir.Magnitude, config.range)
+		end
+
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		rayParams.FilterDescendantsInstances = { lp.Character, tool }
+
+		local hitRes = workspace:Raycast(muzzlePos, dir, rayParams)
+		local endPos = hitRes and hitRes.Position or (muzzlePos + dir)
+		spawnYellowTracer(muzzlePos, endPos)
+
+		if hitRes and hitRes.Instance and hitRes.Instance.Parent then
+			local targetHum = hitRes.Instance.Parent:FindFirstChildOfClass("Humanoid")
+				or (hitRes.Instance.Parent.Parent and hitRes.Instance.Parent.Parent:FindFirstChildOfClass("Humanoid"))
+			if targetHum and targetHum.Parent ~= lp.Character then
+				targetHum:TakeDamage(config.damage)
+			end
+		end
+
+		statusLbl.Text = string.format("%s  |  Ammo: %d/%d", weaponName, ammo, config.magSize)
+		task.wait(config.fireDelay)
+		cooldown = false
+	end)
+
+	tool.Parent = lp.Backpack
+	statusLbl.Text = "Equipped " .. weaponName .. " (Yellow Tracers)"
+end
+
+local function cleanupAll()
+	autoFarmEnabled = false
+	stopFlight()
+	noclipEnabled = false
+	npcChamsEnabled = false
+	clearNpcChams()
+	setNoclipParts(false)
+	if renderConn then renderConn:Disconnect() renderConn = nil end
+	if stepConn then stepConn:Disconnect() stepConn = nil end
+	if inputConn then inputConn:Disconnect() inputConn = nil end
+	if chamsScanConn then chamsScanConn:Disconnect() chamsScanConn = nil end
+	destroyOldGui("ScriptNiPidot_GagerV2")
+	if sg and sg.Parent then sg:Destroy() end
+end
+
+closeBtn.MouseButton1Click:Connect(cleanupAll)
+
+local function refreshAllToggles()
+	for _, fn in ipairs(toggleRefreshers) do
+		fn()
+	end
+end
+
+local function refreshBindButtons()
+	for kName, btn in pairs(bindButtons) do
+		if waitingBindFor == kName then
+			btn.Text = "Key: [...]"
+		elseif keybinds[kName] then
+			btn.Text = "Key: [" .. keybinds[kName].Name .. "]"
+		else
+			btn.Text = "Key: [None]"
 		end
 	end
 end
 
--- ============================================================================
--- [PART 6: TOOLS_MODULE]
--- ============================================================================
-local Tools = {}
-local toolsPage = tabPages["Tools"]
+local function toggleFeature(kName)
+	if kName == "speed" then
+		speedToggleEnabled = not speedToggleEnabled
+		statusLbl.Text = "WalkSpeed: " .. (speedToggleEnabled and "ON" or "OFF")
+	elseif kName == "jump" then
+		jumpToggleEnabled = not jumpToggleEnabled
+		statusLbl.Text = "JumpPower: " .. (jumpToggleEnabled and "ON" or "OFF")
+	elseif kName == "noclip" then
+		noclipEnabled = not noclipEnabled
+		if not noclipEnabled then setNoclipParts(false) end
+		statusLbl.Text = "NoClip: " .. (noclipEnabled and "ON" or "OFF")
+	elseif kName == "fly" then
+		if not flyEnabled then
+			startFlight()
+			statusLbl.Text = "Fly: ON (" .. tostring(flySpeedVal) .. ")"
+		else
+			stopFlight()
+			statusLbl.Text = "Fly: OFF"
+		end
+	elseif kName == "npcchams" then
+		npcChamsEnabled = not npcChamsEnabled
+		if npcChamsEnabled then scanNpcChams() else clearNpcChams() end
+		statusLbl.Text = "NPC Chams: " .. (npcChamsEnabled and "ON" or "OFF")
+	elseif kName == "autofarm" then
+		autoFarmEnabled = not autoFarmEnabled
+		statusLbl.Text = "Auto Farm: " .. (autoFarmEnabled and "ON" or "OFF")
+	end
+	refreshAllToggles()
+end
 
-local fullBrightBtn
-fullBrightBtn = UI.MakeButton(toolsPage, "Full Bright: OFF", 1, function()
-	Core.State.FullBrightOn = not Core.State.FullBrightOn
-	if Core.State.FullBrightOn then
-		savedLighting = {
-			Ambient = Lighting.Ambient,
-			OutdoorAmbient = Lighting.OutdoorAmbient,
-			Brightness = Lighting.Brightness,
-			GlobalShadows = Lighting.GlobalShadows,
-		}
-		Lighting.Ambient = Color3.new(1, 1, 1)
-		Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
-		Lighting.Brightness = 2
-		Lighting.GlobalShadows = false
-	else
-		if savedLighting then
-			Lighting.Ambient = savedLighting.Ambient
-			Lighting.OutdoorAmbient = savedLighting.OutdoorAmbient
-			Lighting.Brightness = savedLighting.Brightness
-			Lighting.GlobalShadows = savedLighting.GlobalShadows
+inputConn = UserInputService.InputBegan:Connect(function(inp, gpe)
+	if inp.KeyCode == Enum.KeyCode.Delete then
+		main.Visible = not main.Visible
+		statusLbl.Text = main.Visible and "GUI Shown" or "GUI Hidden (Press Delete)"
+		return
+	end
+
+	if waitingBindFor then
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if inp.KeyCode == Enum.KeyCode.Escape or inp.KeyCode == Enum.KeyCode.Backspace then
+				keybinds[waitingBindFor] = nil
+				statusLbl.Text = "Cleared bind: " .. waitingBindFor
+			else
+				keybinds[waitingBindFor] = inp.KeyCode
+				statusLbl.Text = "Bound [" .. inp.KeyCode.Name .. "] -> " .. waitingBindFor
+			end
+			waitingBindFor = nil
+			refreshBindButtons()
+		end
+		return
+	end
+
+	if gpe then return end
+	if inp.UserInputType == Enum.UserInputType.Keyboard then
+		for kName, bound in pairs(keybinds) do
+			if bound == inp.KeyCode then
+				toggleFeature(kName)
+			end
 		end
 	end
-	UI.SetToggleVisual(fullBrightBtn, Core.State.FullBrightOn, "Full Bright")
 end)
 
-local xrayBtn
-xrayBtn = UI.MakeButton(toolsPage, "X-Ray: OFF", 2, function()
-	Core.State.XRayOn = not Core.State.XRayOn
-	if Core.State.XRayOn then
-		for _, desc in ipairs(Workspace:GetDescendants()) do
-			if desc:IsA("BasePart") and not desc:IsDescendantOf(lp.Character or Workspace) then
-				if savedXRayTrans[desc] == nil then
-					savedXRayTrans[desc] = desc.LocalTransparencyModifier
+chamsScanConn = workspace.DescendantAdded:Connect(function(obj)
+	if npcChamsEnabled and obj:IsA("Humanoid") and obj.Parent and obj.Parent:IsA("Model") then
+		task.wait(0.1)
+		attachNpcChams(obj.Parent)
+	end
+end)
+
+local function makeSection(parent, text)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -6, 0, 22)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = "— " .. string.upper(text) .. " —"
+	lbl.TextColor3 = accentRed
+	lbl.Font = Enum.Font.Code
+	lbl.TextSize = 12
+	lbl.Parent = parent
+end
+
+local function makeBtn(parent, text, cb)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -6, 0, 32)
+	b.BackgroundColor3 = bgRow
+	b.Text = text
+	b.TextColor3 = fgWhite
+	b.Font = Enum.Font.Code
+	b.TextSize = 12
+	b.Parent = parent
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	local s = Instance.new("UIStroke", b)
+	s.Color = borderSubtle
+	s.Thickness = 1
+	b.MouseButton1Click:Connect(cb)
+	return b
+end
+
+local function makeToggleRow(parent, kName, getTextFn, onToggleFn)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -6, 0, 32)
+	row.BackgroundTransparency = 1
+	row.Parent = parent
+
+	local tog = Instance.new("TextButton")
+	tog.Size = UDim2.new(0.68, -4, 1, 0)
+	tog.BackgroundColor3 = bgRow
+	tog.Text = getTextFn()
+	tog.TextColor3 = fgWhite
+	tog.Font = Enum.Font.Code
+	tog.TextSize = 12
+	tog.Parent = row
+	Instance.new("UICorner", tog).CornerRadius = UDim.new(0, 5)
+	local ts = Instance.new("UIStroke", tog)
+	ts.Color = borderSubtle
+	ts.Thickness = 1
+
+	local kBtn = Instance.new("TextButton")
+	kBtn.Size = UDim2.new(0.32, 0, 1, 0)
+	kBtn.Position = UDim2.new(0.68, 0, 0, 0)
+	kBtn.BackgroundColor3 = bgCard
+	kBtn.Text = "Key: [None]"
+	kBtn.TextColor3 = accentRed
+	kBtn.Font = Enum.Font.Code
+	kBtn.TextSize = 11
+	kBtn.Parent = row
+	Instance.new("UICorner", kBtn).CornerRadius = UDim.new(0, 5)
+	local ks = Instance.new("UIStroke", kBtn)
+	ks.Color = borderSubtle
+	ks.Thickness = 1
+
+	bindButtons[kName] = kBtn
+
+	local function refreshOne()
+		tog.Text = getTextFn()
+	end
+	table.insert(toggleRefreshers, refreshOne)
+
+	tog.MouseButton1Click:Connect(function()
+		onToggleFn()
+		refreshOne()
+	end)
+
+	kBtn.MouseButton1Click:Connect(function()
+		if waitingBindFor == kName then
+			waitingBindFor = nil
+			refreshBindButtons()
+		else
+			waitingBindFor = kName
+			refreshBindButtons()
+			statusLbl.Text = "Press key for " .. kName .. " (Esc to clear)"
+		end
+	end)
+
+	return tog, kBtn
+end
+
+local function makeInputRow(parent, placeholder, btnLabel, onApply)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -6, 0, 32)
+	row.BackgroundTransparency = 1
+	row.Parent = parent
+
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(0.64, -4, 1, 0)
+	box.BackgroundColor3 = bgCard
+	box.PlaceholderText = placeholder
+	box.PlaceholderColor3 = fgMuted
+	box.Text = ""
+	box.TextColor3 = fgWhite
+	box.Font = Enum.Font.Code
+	box.TextSize = 12
+	box.ClearTextOnFocus = false
+	box.Parent = row
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
+	local bs = Instance.new("UIStroke", box)
+	bs.Color = borderSubtle
+	bs.Thickness = 1
+
+	local applyBtn = Instance.new("TextButton")
+	applyBtn.Size = UDim2.new(0.36, 0, 1, 0)
+	applyBtn.Position = UDim2.new(0.64, 0, 0, 0)
+	applyBtn.BackgroundColor3 = Color3.fromRGB(38, 14, 18)
+	applyBtn.Text = btnLabel
+	applyBtn.TextColor3 = fgWhite
+	applyBtn.Font = Enum.Font.Code
+	applyBtn.TextSize = 12
+	applyBtn.Parent = row
+	Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 5)
+	local as = Instance.new("UIStroke", applyBtn)
+	as.Color = accentRed
+	as.Thickness = 1
+
+	applyBtn.MouseButton1Click:Connect(function()
+		onApply(box.Text, box)
+	end)
+
+	return box
+end
+
+-- 1. FARMING TAB
+local farmPage = tabPages["Farming"]
+makeSection(farmPage, "Route & Loop")
+makeToggleRow(farmPage, "autofarm", function()
+	return "Route Loop: " .. (autoFarmEnabled and "ON" or "OFF")
+end, function()
+	autoFarmEnabled = not autoFarmEnabled
+	statusLbl.Text = "Route Loop: " .. (autoFarmEnabled and "ON" or "OFF")
+end)
+
+local routeStops = {
+	{ name = "Bulacan Terminal (To Malolos)", pos = Vector3.new(-1205.33, 13.08, -3020.24) },
+	{ name = "Malolos Terminal (To Bulacan)", pos = Vector3.new(17599.16, 12.91, -1204.12) },
+	{ name = "Malolos Drop-off", pos = Vector3.new(17782.41, 12.91, -1074.10) },
+	{ name = "Malolos Sari-Sari Store", pos = Vector3.new(17970.17, 12.93, -883.77) },
+	{ name = "Bulacan Drop-off", pos = Vector3.new(-1477.34, 12.91, -3459.75) },
+	{ name = "Bulacan Sari-Sari Store", pos = Vector3.new(-1411.71, 13.86, -3026.21) },
+}
+
+task.spawn(function()
+	local idx = 1
+	while task.wait(2.2) do
+		if autoFarmEnabled then
+			local stop = routeStops[idx]
+			teleportToPos(stop.pos, stop.name)
+			idx = (idx % #routeStops) + 1
+		end
+	end
+end)
+
+makeSection(farmPage, "Quick Route Jump")
+for _, stop in ipairs(routeStops) do
+	makeBtn(farmPage, stop.name, function()
+		teleportToPos(stop.pos, stop.name)
+	end)
+end
+
+-- 2. TELEPORT TAB (SORTED BY AREA)
+local tpPage = tabPages["Teleport"]
+makeSection(tpPage, "By Area")
+
+for _, group in ipairs(AreaTeleports) do
+	local header = Instance.new("TextButton")
+	header.Size = UDim2.new(1, -6, 0, 32)
+	header.BackgroundColor3 = bgCard
+	header.Text = "▸ " .. group.area .. "  (" .. tostring(#group.spots) .. ")"
+	header.TextColor3 = fgWhite
+	header.Font = Enum.Font.Code
+	header.TextSize = 12
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.Parent = tpPage
+	Instance.new("UICorner", header).CornerRadius = UDim.new(0, 5)
+	local hs = Instance.new("UIStroke", header)
+	hs.Color = borderSubtle
+	hs.Thickness = 1
+
+	local listFrame = Instance.new("Frame")
+	listFrame.Size = UDim2.new(1, -6, 0, #group.spots * 34)
+	listFrame.BackgroundColor3 = bgMain
+	listFrame.Visible = false
+	listFrame.Parent = tpPage
+	Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 5)
+	local ls = Instance.new("UIStroke", listFrame)
+	ls.Color = borderSubtle
+	ls.Thickness = 1
+
+	local subLayout = Instance.new("UIListLayout", listFrame)
+	subLayout.Padding = UDim.new(0, 4)
+	subLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+	for _, spot in ipairs(group.spots) do
+		local itemBtn = Instance.new("TextButton")
+		itemBtn.Size = UDim2.new(1, -8, 0, 30)
+		itemBtn.Position = UDim2.fromOffset(4, 0)
+		itemBtn.BackgroundColor3 = bgRow
+		itemBtn.Text = group.area .. " " .. spot.label
+		itemBtn.TextColor3 = fgWhite
+		itemBtn.Font = Enum.Font.Code
+		itemBtn.TextSize = 11
+		itemBtn.Parent = listFrame
+		Instance.new("UICorner", itemBtn).CornerRadius = UDim.new(0, 4)
+		local is = Instance.new("UIStroke", itemBtn)
+		is.Color = borderSubtle
+		is.Thickness = 1
+
+		itemBtn.MouseButton1Click:Connect(function()
+			teleportToPos(spot.pos, group.area .. " " .. spot.label)
+		end)
+	end
+
+	header.MouseButton1Click:Connect(function()
+		listFrame.Visible = not listFrame.Visible
+		header.Text = (listFrame.Visible and "▾ " or "▸ ") .. group.area .. "  (" .. tostring(#group.spots) .. ")"
+		header.TextColor3 = listFrame.Visible and accentRed or fgWhite
+	end)
+end
+
+-- 3. CHARACTER TAB
+local charPage = tabPages["Character"]
+makeSection(charPage, "WalkSpeed")
+makeToggleRow(charPage, "speed", function()
+	return "Speed Mod: " .. (speedToggleEnabled and "ON" or "OFF")
+end, function()
+	speedToggleEnabled = not speedToggleEnabled
+	statusLbl.Text = "Speed Mod: " .. (speedToggleEnabled and "ON" or "OFF")
+end)
+
+makeInputRow(charPage, "WalkSpeed (e.g. 70)", "Set Speed", function(valStr)
+	local n = tonumber(valStr)
+	if n then
+		walkSpeedVal = n
+		speedToggleEnabled = true
+		refreshAllToggles()
+		statusLbl.Text = "WalkSpeed: " .. tostring(n)
+	else
+		statusLbl.Text = "Invalid speed"
+	end
+end)
+
+local shiftBtn
+shiftBtn = makeBtn(charPage, "Shift-Only Speed: ON (LeftShift)", function()
+	shiftOnlyWalkSpeed = not shiftOnlyWalkSpeed
+	shiftBtn.Text = "Shift-Only Speed: " .. (shiftOnlyWalkSpeed and "ON (LeftShift)" or "OFF (Always)")
+end)
+
+makeSection(charPage, "JumpPower")
+makeToggleRow(charPage, "jump", function()
+	return "Jump Mod: " .. (jumpToggleEnabled and "ON" or "OFF")
+end, function()
+	jumpToggleEnabled = not jumpToggleEnabled
+	statusLbl.Text = "Jump Mod: " .. (jumpToggleEnabled and "ON" or "OFF")
+end)
+
+makeInputRow(charPage, "JumpPower (e.g. 110)", "Set Jump", function(valStr)
+	local n = tonumber(valStr)
+	if n then
+		jumpPowerVal = n
+		jumpToggleEnabled = true
+		refreshAllToggles()
+		statusLbl.Text = "JumpPower: " .. tostring(n)
+	else
+		statusLbl.Text = "Invalid jump"
+	end
+end)
+
+makeSection(charPage, "NoClip & Fly")
+makeToggleRow(charPage, "noclip", function()
+	return "NoClip: " .. (noclipEnabled and "ON" or "OFF")
+end, function()
+	noclipEnabled = not noclipEnabled
+	if not noclipEnabled then setNoclipParts(false) end
+	statusLbl.Text = "NoClip: " .. (noclipEnabled and "ON" or "OFF")
+end)
+
+makeToggleRow(charPage, "fly", function()
+	return "Fly: " .. (flyEnabled and "ON" or "OFF")
+end, function()
+	if not flyEnabled then
+		startFlight()
+		statusLbl.Text = "Fly: ON (" .. tostring(flySpeedVal) .. ")"
+	else
+		stopFlight()
+		statusLbl.Text = "Fly: OFF"
+	end
+end)
+
+local flyCycleBtn
+flyCycleBtn = makeBtn(charPage, "Fly Speed: " .. tostring(flySpeedVal) .. " (Cycle)", function()
+	if flySpeedVal < 75 then
+		flySpeedVal = 75
+	elseif flySpeedVal < 130 then
+		flySpeedVal = 130
+	elseif flySpeedVal < 200 then
+		flySpeedVal = 200
+	else
+		flySpeedVal = 35
+	end
+	flyCycleBtn.Text = "Fly Speed: " .. tostring(flySpeedVal) .. " (Cycle)"
+	statusLbl.Text = "Fly Speed: " .. tostring(flySpeedVal)
+end)
+
+makeInputRow(charPage, "Fly Speed (e.g. 150)", "Set Fly", function(valStr)
+	local n = tonumber(valStr)
+	if n then
+		flySpeedVal = n
+		flyCycleBtn.Text = "Fly Speed: " .. tostring(flySpeedVal) .. " (Cycle)"
+		statusLbl.Text = "Fly Speed: " .. tostring(n)
+	else
+		statusLbl.Text = "Invalid fly speed"
+	end
+end)
+
+-- 4. UTILITIES TAB (WEAPONS & NPC CHAMS)
+local utilPage = tabPages["Utilities"]
+makeSection(utilPage, "Weapons (Yellow Bullets)")
+
+makeBtn(utilPage, "Give Desert Eagle", function()
+	buildWeaponTool("Desert Eagle", {
+		handleSize = Vector3.new(0.32, 0.75, 0.25),
+		barrelSize = Vector3.new(0.26, 0.26, 1.15),
+		barrelOffset = CFrame.new(0, 0.22, -0.55),
+		trimSize = Vector3.new(0.28, 0.08, 0.9),
+		trimOffset = CFrame.new(0, 0.34, -0.45),
+		magSize = 8,
+		damage = 36,
+		fireDelay = 0.22,
+		range = 160,
+	})
+end)
+
+makeBtn(utilPage, "Give M4A1", function()
+	buildWeaponTool("M4A1", {
+		handleSize = Vector3.new(0.35, 0.85, 0.3),
+		barrelSize = Vector3.new(0.28, 0.28, 2.2),
+		barrelOffset = CFrame.new(0, 0.24, -1.05),
+		trimSize = Vector3.new(0.3, 0.08, 1.5),
+		trimOffset = CFrame.new(0, 0.36, -0.8),
+		magSize = 30,
+		damage = 20,
+		fireDelay = 0.1,
+		range = 220,
+	})
+end)
+
+makeBtn(utilPage, "Give Barrett", function()
+	buildWeaponTool("Barrett", {
+		handleSize = Vector3.new(0.38, 0.9, 0.32),
+		barrelSize = Vector3.new(0.3, 0.3, 3.3),
+		barrelOffset = CFrame.new(0, 0.26, -1.6),
+		trimSize = Vector3.new(0.32, 0.09, 2.2),
+		trimOffset = CFrame.new(0, 0.39, -1.25),
+		magSize = 5,
+		damage = 85,
+		fireDelay = 0.65,
+		range = 320,
+	})
+end)
+
+makeInputRow(utilPage, "Weapon (Desert Eagle / M4A1 / Barrett)", "Set Decal", function(valStr)
+	local cleanId = tostring(valStr or ""):match("%d+")
+	if not cleanId then
+		statusLbl.Text = "Enter a valid numeric Decal ID"
+		return
+	end
+	for wName in pairs(WeaponDecalRefs) do
+		WeaponDecalRefs[wName] = cleanId
+	end
+	statusLbl.Text = "Decal ID set to " .. cleanId .. " for all weapons"
+end)
+
+makeSection(utilPage, "NPC ESP (Chams Only)")
+makeToggleRow(utilPage, "npcchams", function()
+	return "NPC Chams: " .. (npcChamsEnabled and "ON" or "OFF")
+end, function()
+	npcChamsEnabled = not npcChamsEnabled
+	if npcChamsEnabled then
+		scanNpcChams()
+		statusLbl.Text = "NPC Chams: ON (Passengers excluded)"
+	else
+		clearNpcChams()
+		statusLbl.Text = "NPC Chams: OFF"
+	end
+end)
+
+-- 5. EXTRAS TAB
+local extraPage = tabPages["Extras"]
+makeSection(extraPage, "Position & Overlay")
+makeBtn(extraPage, "Copy Current Position", function()
+	local _, hrp = getCharParts()
+	if not hrp then
+		statusLbl.Text = "No character"
+		return
+	end
+	local p = hrp.Position
+	local str = string.format("Vector3.new(%.2f, %.2f, %.2f)", p.X, p.Y, p.Z)
+	if setclipboard then
+		setclipboard(str)
+		statusLbl.Text = "Copied: " .. str
+	else
+		statusLbl.Text = str
+	end
+end)
+
+makeBtn(extraPage, "Hide GUI (Press Delete)", function()
+	main.Visible = false
+	statusLbl.Text = "GUI Hidden (Press Delete)"
+end)
+
+makeBtn(extraPage, "Destroy Script (X)", cleanupAll)
+
+selectTab("Farming")
+
+stepConn = RunService.Stepped:Connect(function()
+	if noclipEnabled then
+		setNoclipParts(true)
+	end
+end)
+
+renderConn = RunService.RenderStepped:Connect(function()
+	local _, hrp, hum = getCharParts()
+
+	if hum then
+		if speedToggleEnabled then
+			if shiftOnlyWalkSpeed then
+				hum.WalkSpeed = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and walkSpeedVal or 16
+			else
+				hum.WalkSpeed = walkSpeedVal
+			end
+		end
+		if jumpToggleEnabled then
+			hum.UseJumpPower = true
+			hum.JumpPower = jumpPowerVal
+		end
+	end
+
+	if flyEnabled and hrp and hum then
+		if not bv or not bv.Parent or not bg or not bg.Parent then
+			startFlight()
+		end
+		local cam = workspace.CurrentCamera
+		local moveDir = hum.MoveDirection
+		local vel = Vector3.zero
+		if cam then
+			if moveDir.Magnitude > 0 then
+				local f = moveDir:Dot(cam.CFrame.LookVector)
+				local r = moveDir:Dot(cam.CFrame.RightVector)
+				local dir = (cam.CFrame.LookVector * f + cam.CFrame.RightVector * r)
+				if dir.Magnitude > 0.01 then
+					vel = dir.Unit * flySpeedVal
 				end
-				desc.LocalTransparencyModifier = 0.65
 			end
-		end
-	else
-		for part, origVal in pairs(savedXRayTrans) do
-			if part and part.Parent then
-				part.LocalTransparencyModifier = origVal
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				vel = vel + Vector3.new(0, flySpeedVal, 0)
+			elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+				vel = vel - Vector3.new(0, flySpeedVal, 0)
 			end
+			bg.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + cam.CFrame.LookVector)
 		end
-		table.clear(savedXRayTrans)
-	end
-	UI.SetToggleVisual(xrayBtn, Core.State.XRayOn, "X-Ray")
-end)
-
-UI.MakeButton(toolsPage, "Jeep Unstick", 3, function()
-	local jeep = Core.GetMyJeep()
-	local prim = Core.GetJeepPrimaryPart(jeep)
-	if jeep and prim then
-		local pos = prim.Position + Vector3.new(0, 4, 0)
-		local _, yaw, _ = prim.CFrame:ToOrientation()
-		jeep:PivotTo(CFrame.new(pos) * CFrame.Angles(0, yaw, 0))
-		for _, part in ipairs(jeep:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.AssemblyLinearVelocity = Vector3.zero
-				part.AssemblyAngularVelocity = Vector3.zero
-			end
+		if bv then
+			bv.Velocity = vel
 		end
 	end
-end)
-
-local antiAfkBtn
-antiAfkBtn = UI.MakeButton(toolsPage, "Anti-AFK: ON", 4, function()
-	Core.State.AntiAFKOn = not Core.State.AntiAFKOn
-	UI.SetToggleVisual(antiAfkBtn, Core.State.AntiAFKOn, "Anti-AFK")
-end)
-UI.SetToggleVisual(antiAfkBtn, Core.State.AntiAFKOn, "Anti-AFK")
-
-lp.Idled:Connect(function()
-	if Core.State.AntiAFKOn then
-		VirtualUser:CaptureController()
-		VirtualUser:ClickButton2(Vector2.new())
-	end
-end)
-
--- ============================================================================
--- [PART 7: EXTRAS_AND_RUNTIME]
--- ============================================================================
-local Extras = {}
-local extrasPage = tabPages["Extras"]
-
-local weaponDropdown
-weaponDropdown = UI.MakeInlineDropdown(
-	extrasPage,
-	"Weapon: " .. Core.State.SelectedWeapon,
-	function()
-		return Core.Weapons
-	end,
-	function(_, label)
-		Core.State.SelectedWeapon = label
-		weaponDropdown.SetHeaderText("Weapon: " .. label)
-	end,
-	1
-)
-
-UI.MakeButton(extrasPage, "Spawn Weapon", 2, function()
-	local chosen = string.lower(Core.State.SelectedWeapon or "")
-	local backpack = lp:FindFirstChildOfClass("Backpack")
-	local char = lp.Character
-
-	-- Pull from ReplicatedStorage / Lighting if available, else create a clean local Tool
-	local foundTemplate = nil
-	for _, container in ipairs({ game:GetService("ReplicatedStorage"), Lighting }) do
-		for _, item in ipairs(container:GetDescendants()) do
-			if item:IsA("Tool") and string.find(string.lower(item.Name), chosen, 1, true) then
-				foundTemplate = item
-				break
-			end
-		end
-		if foundTemplate then
-			break
-		end
-	end
-
-	if foundTemplate and backpack then
-		local clone = foundTemplate:Clone()
-		clone.Parent = backpack
-		return
-	end
-
-	if backpack then
-		local tool = Instance.new("Tool")
-		tool.Name = Core.State.SelectedWeapon
-		tool.RequiresHandle = true
-
-		local handle = Instance.new("Part")
-		handle.Name = "Handle"
-		handle.Size = Vector3.new(0.4, 0.4, 2.2)
-		handle.Color = UI.Theme.NeonGreen
-		handle.Material = Enum.Material.Neon
-		handle.Parent = tool
-
-		tool.Activated:Connect(function()
-			local cam = Core.GetCamera()
-			local root = Core.GetRootPart()
-			if cam and root then
-				-- Harmless visual pulse
-				local bolt = Instance.new("Part")
-				bolt.Size = Vector3.new(0.2, 0.2, 1.5)
-				bolt.Anchored = true
-				bolt.CanCollide = false
-				bolt.Material = Enum.Material.Neon
-				bolt.Color = UI.Theme.NeonGreen
-				bolt.CFrame = CFrame.lookAt(handle.Position, cam.CFrame.Position + cam.CFrame.LookVector * 60)
-				bolt.Parent = Workspace
-				game:GetService("Debris"):AddItem(bolt, 0.12)
-			end
-		end)
-
-		tool.Parent = backpack
-		if char then
-			tool.Parent = char
-		end
-	end
-end)
-
-UI.MakeInfoLabel(extrasPage, "RMB=scope | V=lock | U=unlock", 3)
-
--- Scope / Shift-Lock keybinds
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	local cam = Core.GetCamera()
-	if input.KeyCode == Enum.KeyCode.V then
-		pcall(function()
-			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		end)
-	elseif input.KeyCode == Enum.KeyCode.U then
-		pcall(function()
-			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		end)
-	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and cam then
-		local char = lp.Character
-		local tool = char and char:FindFirstChildOfClass("Tool")
-		if tool and string.find(string.lower(tool.Name), "sniper", 1, true) then
-			cam.FieldOfView = 30
-		end
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	local cam = Core.GetCamera()
-	if input.UserInputType == Enum.UserInputType.MouseButton2 and cam then
-		cam.FieldOfView = 70
-	end
-end)
-
--- Master Heartbeat loop
-RunService.Heartbeat:Connect(function()
-	Char.StepCharacterPhysics()
 end)
